@@ -105,7 +105,38 @@ personal-lm/
   train/         tokenizer.py · model.py · train.py · export_bundle.py
   eval/          perplexity.py
   rust/          cvlm-core(库) + cv-lm(bin)  ← cargo build --release
+  scripts/       patch_mlx_server.py(mlx_lm 补丁) · cv-lm-watchdog.sh(后端守护)
   iterate.sh     一键增量迭代
   PRIVACY.md     隐私铁律（必读）
   corpus/ exports/ checkpoints/ .venv/   ← 全部 gitignored，私有
 ```
+
+## 运行期守护（ghost 后端）
+
+两个已知运行期坑，换机/升级 mlx_lm 后都要复查：
+
+**1. mlx_lm 的 exact-cache-hit 会杀死生成线程**（HTTP 仍活着，launchd 救不了）
+
+零 token 生成（立即 EOS / 命中 stop / 客户端中断）会把「prompt 本身」写进
+prompt cache；同一 prefix 再请求即 exact hit → `rest == []` → 段被 pop 空 →
+`ValueError: Sequence N has an empty prompt` → 生成线程永久退出，之后所有请求
+404 `generation thread died`。ghost 停顿重发正好天天触发。
+
+```bash
+.venv/bin/python scripts/patch_mlx_server.py --check   # 是否已打
+.venv/bin/python scripts/patch_mlx_server.py           # 打补丁（幂等）
+.venv/bin/python scripts/patch_mlx_server.py --revert  # 还原
+```
+升级 mlx_lm 后补丁丢失 → 重跑一次；`--check` 适合放进启动脚本。
+
+**2. 看门狗**：每 5 分钟发一个 1-token 探针，非 200 或含 `died` 即
+`launchctl kickstart -k`（健康时静默，日志 `~/Library/Logs/cv-lm-watchdog.log`）。
+
+```bash
+cp scripts/cv-lm-watchdog.sh ~/bin/ && chmod +x ~/bin/cv-lm-watchdog.sh
+# LaunchAgent: com.davidmusk.cv-lm-watchdog · StartInterval 300 · RunAtLoad
+```
+
+**3. 部署新鲜度**：`cv-lm` 的 `version` 字段是 bundle 版本，**不代表代码版本**。
+核对源码特性是否真编进二进制：`strings "$KEEPSAKE_HOME/bin/cv-lm" | grep 'line-hit'`。
+
