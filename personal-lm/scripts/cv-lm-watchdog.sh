@@ -25,9 +25,11 @@ resp=$(curl -s --noproxy '*' --max-time 25 -w '\n%{http_code}' \
 code=$(printf '%s' "$resp" | tail -1)
 body=$(printf '%s' "$resp" | sed '$d')
 
-if [ "$code" = "200" ] && ! printf '%s' "$body" | grep -q 'generation thread died'; then
-  exit 0   # healthy, stay quiet
-fi
+# 用 case 而不是 `printf | grep -q`：pipefail 下 grep 提前退出会让 printf 吃 SIGPIPE。
+case "$code:$body" in
+  200:*'generation thread died'*) ;;   # 落到下面的重启逻辑
+  200:*) exit 0 ;;                     # healthy, stay quiet
+esac
 
 echo "$(date '+%F %T') unhealthy: http=$code body=${body:0:120}" >> "$LOG"
 launchctl kickstart -k "gui/$(id -u)/$LABEL" >/dev/null 2>&1
