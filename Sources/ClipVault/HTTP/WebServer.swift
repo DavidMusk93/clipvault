@@ -1866,9 +1866,12 @@ class WebServer {
         }
         dict["linkCount"] = item.linkCount
         dict["shared"] = item.shared
-        // Feed uses a thumb. Click / open-in-tab uses the stored original (`full`).
+        // Feed uses a grid thumb. Click / open-in-tab uses the stored original (`full`).
+        // `grid` (short edge 480) exists because the wall clamps `.thumb-wrap` to 200px
+        // tall (~267x200 CSS, 534x400 device) — a 640px-short-edge JPEG spent 150-250KB
+        // of a tunnel hop that only moves ~500KB/s. Same pixels on screen, ~45% fewer bytes.
         if item.type == .image {
-            dict["thumbUrl"] = "/api/image?id=\(item.id.uuidString)&size=thumb&cv=3"
+            dict["thumbUrl"] = "/api/image?id=\(item.id.uuidString)&size=grid&cv=4"
             dict["fullUrl"] = "/api/image?id=\(item.id.uuidString)&size=full"
         }
         if item.type == .note {
@@ -3337,7 +3340,8 @@ class WebServer {
     }
 
     private enum ImageSizeTier: String {
-        case thumb   // feed card
+        case grid    // wall card (displayed <=267x200 CSS) — default for thumbUrl
+        case thumb   // larger card / share page
         case medium  // optional mid
         case full    // lightbox / download
     }
@@ -3377,11 +3381,25 @@ class WebServer {
             return (data, ct)
         }
 
-        let maxShort: CGFloat = tier == .thumb ? 640 : 1200
+        let maxShort: CGFloat
+        let cropTall: Bool
+        let quality: CGFloat?
+        switch tier {
+        case .grid:
+            // 480 covers a 2x wall card at `max-height: 200px` with room to spare.
+            (maxShort, cropTall, quality) = (480, true, 0.78)
+        case .thumb:
+            (maxShort, cropTall, quality) = (640, true, nil)
+        case .medium:
+            (maxShort, cropTall, quality) = (1200, false, nil)
+        case .full:
+            (maxShort, cropTall, quality) = (1200, false, nil)
+        }
         if let preview = ImageStoragePolicy.encodePreview(
             data,
             maxShort: maxShort,
-            cropTallToCard: tier == .thumb
+            cropTallToCard: cropTall,
+            quality: quality
         ) {
             return preview
         }

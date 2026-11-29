@@ -3328,6 +3328,31 @@
   </div>
 
   <script>
+    // Session-expiry net: the SW serves a cached app shell for navigations, so an
+    // expired TOTP session no longer 302s to /login before the UI paints. Instead
+    // the wall opens and every /api/* call 401s -> empty list ("没有数据"). Catch
+    // the 401 here once and send the browser to the login page.
+    (() => {
+      const rawFetch = window.fetch.bind(window);
+      let redirecting = false;
+      window.fetch = (...args) => rawFetch(...args).then((res) => {
+        try {
+          if (res && res.status === 401 && !redirecting) {
+            const req = args[0];
+            const url = new URL(typeof req === 'string' ? req : (req && req.url) || '', location.href);
+            if (url.origin === location.origin && url.pathname.startsWith('/api/')
+                && !url.pathname.startsWith('/api/ui-metrics')
+                && !url.pathname.startsWith('/api/notes')) {
+              redirecting = true;
+              const prefix = location.pathname === '/clipvault' || location.pathname.startsWith('/clipvault/') ? '/clipvault' : '';
+              location.replace(prefix + '/login');
+            }
+          }
+        } catch {}
+        return res;
+      });
+    })();
+
     const API = '';
 
     /**
@@ -7394,182 +7419,200 @@ window.ClipViewMasonry = Masonry;
 
     /** SSE: cheap fields=head, then one-card ingest — no fat page + masonry rebuild. */
     async function mergeHead() {
-      const t0 = performance.now();
-      nm('wall_merge', { payload: { kind: 'head', phase: 'start' } });
-      try {
-        const params = new URLSearchParams({ limit: String(PAGE_SIZE), fields: 'head' });
-        applyWallQueryParams(params);
-        const res = await liveGet(`${API}/api/clips?${params.toString().replace(/\+/g, '%20')}`);
-        if (!res.ok) {
-          nm('wall_merge', { dur_ms: performance.now() - t0, ok: false, payload: { kind: 'head', phase: 'error', reason: 'http' } });
-          return;
+      // SSE bursts call this once per message; each pass is a full round trip on a
+      // ~500ms path. Coalesce on the function itself (no module-level state: the wall
+      // regression tests extract this source alone and inject their own bindings).
+      if (mergeHead._inflight) {
+        mergeHead._again = true;
+        return mergeHead._inflight;
+      }
+      mergeHead._inflight = runPass().finally(() => {
+        mergeHead._inflight = null;
+        if (mergeHead._again) {
+          mergeHead._again = false;
+          mergeHead().catch(() => {});
         }
-        const bytes = Number(res.headers.get('content-length') || 0) || undefined;
-        const data = await res.json();
-        const items = Array.isArray(data) ? data : (data.items || []);
-        if (!items.length) {
-          nm('wall_merge', { dur_ms: performance.now() - t0, ok: true, payload: { kind: 'head', phase: 'end', n: 0, reason: 'empty', bytes } });
-          return;
-        }
-        const sig = clipHeadSig(items);
-        if (sig && sig === lastHeadSig) {
-          nm('wall_merge', {
-            dur_ms: performance.now() - t0,
-            ok: true,
-            payload: { kind: 'head', phase: 'end', n: 0, reason: 'sig', bytes },
-          });
-          return;
-        }
-        const seen = new Set(clips.map(c => c.id));
-        const knownTs = new Map(clips.map(c => [c.id, Number(c.timestamp) || 0]));
-        const fresh = items.filter(i => i && i.id && !seen.has(i.id) && i.type !== 'note' && !i.isCompose);
-        // A `kind=touch` re-copy bumps the capture clock (WallClockPolicy). A tab that
-        // missed that `update` — frozen EventSource, parked page, peer apply — must still
-        // follow the move **here**: `fresh` only ever holds *unknown* ids, so a known id
-        // kept its stale position and `lastHeadSig` was advanced over the disagreement.
-        // The head payload already carries `timestamp`, so the move needs no extra fetch.
-        const moved = items.filter(i => {
-          if (!i || !i.id || !seen.has(i.id)) return false;
-          if (i.type === 'note' || i.isCompose || i.inTrash) return false;
-          return Number(i.timestamp) > (knownTs.get(i.id) || 0);
-        });
-        // Rows the server head is about to disprove, resolved after the merge lands.
-        const ghosts = (searchQuery || currentView === 'trash') ? [] : ghostCandidateIds(items, clips);
-        const byId = new Map(items.map((i) => [i.id, i]));
-        const flagDirty = [];
-        let pinChanged = false;
-        clips = clips.map((c) => {
-          const n = byId.get(c.id);
-          if (!n) return c;
-          const pf = pinFieldsFrom(n);
-          const next = {
-            ...c,
-            archived: n.archived,
-            pinned: pf.pinned,
-            pinnedAt: pf.pinnedAt,
-            linkCount: n.linkCount != null ? n.linkCount : c.linkCount,
-          };
-          if (itemIsPinned(c) !== pf.pinned) pinChanged = true;
-          if (!!c.archived !== !!n.archived || itemIsPinned(c) !== pf.pinned) flagDirty.push(next);
-          if ((Number(c.linkCount) || 0) !== (Number(next.linkCount) || 0)) {
-            patchCardLinkState(c.id, { linkCount: next.linkCount || 0 });
+      });
+      return mergeHead._inflight;
+
+      async function runPass() {
+        const t0 = performance.now();
+        nm('wall_merge', { payload: { kind: 'head', phase: 'start' } });
+        try {
+          const params = new URLSearchParams({ limit: String(PAGE_SIZE), fields: 'head' });
+          applyWallQueryParams(params);
+          const res = await liveGet(`${API}/api/clips?${params.toString().replace(/\+/g, '%20')}`);
+          if (!res.ok) {
+            nm('wall_merge', { dur_ms: performance.now() - t0, ok: false, payload: { kind: 'head', phase: 'error', reason: 'http' } });
+            return;
           }
-          return next;
-        });
-        lastHeadSig = sig;
-        if (!fresh.length && !moved.length) {
-          if (pinChanged) {
-            clips = sortClipsForFeed(dedupeClipsById(clips));
+          const bytes = Number(res.headers.get('content-length') || 0) || undefined;
+          const data = await res.json();
+          const items = Array.isArray(data) ? data : (data.items || []);
+          if (!items.length) {
+            nm('wall_merge', { dur_ms: performance.now() - t0, ok: true, payload: { kind: 'head', phase: 'end', n: 0, reason: 'empty', bytes } });
+            return;
+          }
+          const sig = clipHeadSig(items);
+          if (sig && sig === lastHeadSig) {
+            nm('wall_merge', {
+              dur_ms: performance.now() - t0,
+              ok: true,
+              payload: { kind: 'head', phase: 'end', n: 0, reason: 'sig', bytes },
+            });
+            return;
+          }
+          const seen = new Set(clips.map(c => c.id));
+          const knownTs = new Map(clips.map(c => [c.id, Number(c.timestamp) || 0]));
+          const fresh = items.filter(i => i && i.id && !seen.has(i.id) && i.type !== 'note' && !i.isCompose);
+          // A `kind=touch` re-copy bumps the capture clock (WallClockPolicy). A tab that
+          // missed that `update` — frozen EventSource, parked page, peer apply — must still
+          // follow the move **here**: `fresh` only ever holds *unknown* ids, so a known id
+          // kept its stale position and `lastHeadSig` was advanced over the disagreement.
+          // The head payload already carries `timestamp`, so the move needs no extra fetch.
+          const moved = items.filter(i => {
+            if (!i || !i.id || !seen.has(i.id)) return false;
+            if (i.type === 'note' || i.isCompose || i.inTrash) return false;
+            return Number(i.timestamp) > (knownTs.get(i.id) || 0);
+          });
+          // Rows the server head is about to disprove, resolved after the merge lands.
+          const ghosts = (searchQuery || currentView === 'trash') ? [] : ghostCandidateIds(items, clips);
+          const byId = new Map(items.map((i) => [i.id, i]));
+          const flagDirty = [];
+          let pinChanged = false;
+          clips = clips.map((c) => {
+            const n = byId.get(c.id);
+            if (!n) return c;
+            const pf = pinFieldsFrom(n);
+            const next = {
+              ...c,
+              archived: n.archived,
+              pinned: pf.pinned,
+              pinnedAt: pf.pinnedAt,
+              linkCount: n.linkCount != null ? n.linkCount : c.linkCount,
+            };
+            if (itemIsPinned(c) !== pf.pinned) pinChanged = true;
+            if (!!c.archived !== !!n.archived || itemIsPinned(c) !== pf.pinned) flagDirty.push(next);
+            if ((Number(c.linkCount) || 0) !== (Number(next.linkCount) || 0)) {
+              patchCardLinkState(c.id, { linkCount: next.linkCount || 0 });
+            }
+            return next;
+          });
+          lastHeadSig = sig;
+          if (!fresh.length && !moved.length) {
+            if (pinChanged) {
+              clips = sortClipsForFeed(dedupeClipsById(clips));
+              colHeights = null;
+              rebuildFromData({ preserveScroll: true });
+            } else if (flagDirty.length) {
+              flagDirty.forEach((c) => replaceCardInPlace(c));
+            }
+            noteHeadDrift(items, 'head');
+            notePinPlacement('head');
+            nm('wall_merge', {
+              dur_ms: performance.now() - t0,
+              ok: true,
+              payload: { kind: 'head', phase: 'end', n: 0, reason: pinChanged ? 'pin' : 'noop', bytes },
+            });
+            await reapGhostCards(ghosts);
+            return;
+          }
+          let got = [];
+          if (fresh.length <= 2) {
+            for (const it of fresh) {
+              try {
+                const one = await fetchClipById(it.id);
+                if (one) got.push(one);
+              } catch (_) {}
+            }
+          } else if (fresh.length) {
+            const fat = new URLSearchParams({ limit: String(PAGE_SIZE) });
+            applyWallQueryParams(fat);
+            const fatRes = await liveGet(`${API}/api/clips?${fat.toString().replace(/\+/g, '%20')}`);
+            if (fatRes.ok) {
+              const fatData = await fatRes.json();
+              const fatItems = Array.isArray(fatData) ? fatData : (fatData.items || []);
+              const want = new Set(fresh.map((i) => i.id));
+              got = fatItems.filter((i) => i && want.has(i.id));
+            }
+          }
+          // One pass, one repaint: the moved rows (head payload) and the fresh bodies.
+          // A pin flip riding the same merge must re-place cards (rail <-> day): the
+          // incremental prepend/move paths never relocate an existing card's section.
+          if (pinChanged) clips = sortClipsForFeed(dedupeClipsById(clips));
+          const n = applyFreshItems([...moved, ...got], { relayout: pinChanged });
+          if (pinChanged && !n) {
             colHeights = null;
             rebuildFromData({ preserveScroll: true });
-          } else if (flagDirty.length) {
-            flagDirty.forEach((c) => replaceCardInPlace(c));
           }
           noteHeadDrift(items, 'head');
           notePinPlacement('head');
           nm('wall_merge', {
             dur_ms: performance.now() - t0,
             ok: true,
-            payload: { kind: 'head', phase: 'end', n: 0, reason: pinChanged ? 'pin' : 'noop', bytes },
+            payload: {
+              kind: 'head',
+              phase: 'end',
+              n,
+              reason: fresh.length ? 'insert' : 'move',
+              moved: moved.length,
+              bytes,
+            },
           });
           await reapGhostCards(ghosts);
-          return;
+        } catch (_) {
+          nm('wall_merge', { dur_ms: performance.now() - t0, ok: false, payload: { kind: 'head', phase: 'error' } });
         }
-        let got = [];
-        if (fresh.length <= 2) {
-          for (const it of fresh) {
-            try {
-              const one = await fetchClipById(it.id);
-              if (one) got.push(one);
-            } catch (_) {}
-          }
-        } else if (fresh.length) {
-          const fat = new URLSearchParams({ limit: String(PAGE_SIZE) });
-          applyWallQueryParams(fat);
-          const fatRes = await liveGet(`${API}/api/clips?${fat.toString().replace(/\+/g, '%20')}`);
-          if (fatRes.ok) {
-            const fatData = await fatRes.json();
-            const fatItems = Array.isArray(fatData) ? fatData : (fatData.items || []);
-            const want = new Set(fresh.map((i) => i.id));
-            got = fatItems.filter((i) => i && want.has(i.id));
-          }
-        }
-        // One pass, one repaint: the moved rows (head payload) and the fresh bodies.
-        // A pin flip riding the same merge must re-place cards (rail <-> day): the
-        // incremental prepend/move paths never relocate an existing card's section.
-        if (pinChanged) clips = sortClipsForFeed(dedupeClipsById(clips));
-        const n = applyFreshItems([...moved, ...got], { relayout: pinChanged });
-        if (pinChanged && !n) {
-          colHeights = null;
-          rebuildFromData({ preserveScroll: true });
-        }
-        noteHeadDrift(items, 'head');
-        notePinPlacement('head');
-        nm('wall_merge', {
-          dur_ms: performance.now() - t0,
-          ok: true,
-          payload: {
-            kind: 'head',
-            phase: 'end',
-            n,
-            reason: fresh.length ? 'insert' : 'move',
-            moved: moved.length,
-            bytes,
-          },
-        });
-        await reapGhostCards(ghosts);
-      } catch (_) {
-        nm('wall_merge', { dur_ms: performance.now() - t0, ok: false, payload: { kind: 'head', phase: 'error' } });
       }
-    }
 
-    let ingestChain = Promise.resolve();
-    function ingestClipById(id) {
-      ingestChain = ingestChain.then(() => ingestClipByIdNow(id), () => ingestClipByIdNow(id));
-      return ingestChain;
-    }
+      let ingestChain = Promise.resolve();
+      function ingestClipById(id) {
+        ingestChain = ingestChain.then(() => ingestClipByIdNow(id), () => ingestClipByIdNow(id));
+        return ingestChain;
+      }
 
-    async function ingestClipByIdNow(id) {
-      const sid = String(id || '');
-      const t0 = performance.now();
-      if (!sid) {
-        nm('wall_merge', { dur_ms: 0, ok: true, payload: { kind: 'one', phase: 'end', n: 0, reason: 'noid' } });
-        return;
-      }
-      if (searchQuery || currentView === 'trash') {
-        await mergeHead();
-        return;
-      }
-      nm('wall_merge', { payload: { kind: 'one', phase: 'start' } });
-      const known = clips.find((c) => c.id === sid);
-      if (known) {
-        // Known card, but the server may have moved it: kind=touch bumps `timestamp`.
-        // Refetch and follow, instead of reporting 'have' on a stale position.
-        let one = null;
-        try { one = await fetchClipById(sid); } catch (_) {}
-        if (one && Number(one.timestamp) > Number(known.timestamp || 0)) {
-          const n = applyFreshItems([one]);
-          notePinPlacement('one');
-          nm('wall_merge', { dur_ms: performance.now() - t0, ok: true, payload: { kind: 'one', phase: 'end', n, reason: 'moved' } });
+      async function ingestClipByIdNow(id) {
+        const sid = String(id || '');
+        const t0 = performance.now();
+        if (!sid) {
+          nm('wall_merge', { dur_ms: 0, ok: true, payload: { kind: 'one', phase: 'end', n: 0, reason: 'noid' } });
           return;
         }
-        nm('wall_merge', { dur_ms: performance.now() - t0, ok: true, payload: { kind: 'one', phase: 'end', n: 0, reason: 'have' } });
-        return;
-      }
-      try {
-        const item = await fetchClipById(sid);
-        if (!item || !item.id || item.type === 'note' || item.isCompose || item.inTrash) {
-          nm('wall_merge', { dur_ms: performance.now() - t0, ok: true, payload: { kind: 'one', phase: 'end', n: 0, reason: 'skip' } });
+        if (searchQuery || currentView === 'trash') {
+          await mergeHead();
           return;
         }
-        const n = applyFreshItems([item]);
-        nm('wall_merge', {
-          dur_ms: performance.now() - t0,
-          ok: true,
-          payload: { kind: 'one', phase: 'end', n, reason: n ? 'insert' : 'have' },
-        });
-      } catch (_) {
-        nm('wall_merge', { dur_ms: performance.now() - t0, ok: false, payload: { kind: 'one', phase: 'error' } });
+        nm('wall_merge', { payload: { kind: 'one', phase: 'start' } });
+        const known = clips.find((c) => c.id === sid);
+        if (known) {
+          // Known card, but the server may have moved it: kind=touch bumps `timestamp`.
+          // Refetch and follow, instead of reporting 'have' on a stale position.
+          let one = null;
+          try { one = await fetchClipById(sid); } catch (_) {}
+          if (one && Number(one.timestamp) > Number(known.timestamp || 0)) {
+            const n = applyFreshItems([one]);
+            notePinPlacement('one');
+            nm('wall_merge', { dur_ms: performance.now() - t0, ok: true, payload: { kind: 'one', phase: 'end', n, reason: 'moved' } });
+            return;
+          }
+          nm('wall_merge', { dur_ms: performance.now() - t0, ok: true, payload: { kind: 'one', phase: 'end', n: 0, reason: 'have' } });
+          return;
+        }
+        try {
+          const item = await fetchClipById(sid);
+          if (!item || !item.id || item.type === 'note' || item.isCompose || item.inTrash) {
+            nm('wall_merge', { dur_ms: performance.now() - t0, ok: true, payload: { kind: 'one', phase: 'end', n: 0, reason: 'skip' } });
+            return;
+          }
+          const n = applyFreshItems([item]);
+          nm('wall_merge', {
+            dur_ms: performance.now() - t0,
+            ok: true,
+            payload: { kind: 'one', phase: 'end', n, reason: n ? 'insert' : 'have' },
+          });
+        } catch (_) {
+          nm('wall_merge', { dur_ms: performance.now() - t0, ok: false, payload: { kind: 'one', phase: 'error' } });
+        }
       }
     }
 
@@ -7610,7 +7653,7 @@ window.ClipViewMasonry = Masonry;
 
     function thumbSrc(item) {
       if (item.thumbUrl) return item.thumbUrl;
-      return `/api/image?id=${item.id}&size=thumb&cv=3`;
+      return `/api/image?id=${item.id}&size=grid&cv=4`;
     }
     function fullSrc(item) {
       if (item.fullUrl) return item.fullUrl;
@@ -11653,8 +11696,49 @@ window.ClipViewMasonry = Masonry;
       wrap.dataset.wired = '1';
       wrap.addEventListener('click', () => openLightboxWithTransition(wrap.getAttribute('data-preview'), item, wrap));
       const img = wrap.querySelector('img');
-      img?.addEventListener('error', () => onThumbBroken(card, wrap), { once: true });
+      if (!img) return;
+      img.addEventListener('error', () => {
+        // A detached node means the card body was repainted while the request was in
+        // flight — a browser abort, not a real failure. Never paint "无法加载" for it.
+        if (!wrap.isConnected || !img.isConnected) return;
+        // One bad second on the tunnel (502/524, Wi-Fi switch, sleep/wake) used to leave
+        // the card permanently blank: the old handler had no retry. Try twice with a
+        // cache-busting `rt=` before admitting defeat.
+        const tries = Number(wrap.dataset.thumbRetry || '0');
+        if (tries < 2) {
+          wrap.dataset.thumbRetry = String(tries + 1);
+          const next = new URL(img.src, location.href);
+          next.searchParams.set('rt', String(Date.now()));
+          setTimeout(() => {
+            if (img.isConnected && !wrap.classList.contains('is-broken')) img.src = next.href;
+          }, 600 * (tries + 1));
+          return;
+        }
+        onThumbBroken(card, wrap);
+      });
     }
+
+    /** Network came back / tab refocused: retry cards that had given up. */
+    function retryBrokenThumbs() {
+      for (const wrap of document.querySelectorAll('.thumb-wrap.is-broken')) {
+        // Cap the whole-session retries so a genuinely missing blob cannot turn every
+        // refocus into a burst of 404s on a 500ms path.
+        const all = Number(wrap.dataset.thumbRetryAll || '0');
+        if (all >= 2) continue;
+        wrap.dataset.thumbRetryAll = String(all + 1);
+        const img = wrap.querySelector('img');
+        if (!img) continue;
+        wrap.classList.remove('is-broken');
+        wrap.dataset.thumbRetry = '0';
+        const next = new URL(img.src, location.href);
+        next.searchParams.set('rt', String(Date.now()));
+        img.src = next.href;
+      }
+    }
+    window.addEventListener('online', () => setTimeout(retryBrokenThumbs, 500));
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') retryBrokenThumbs();
+    });
 
     function onThumbBroken(card, wrap) {
       if (!card || !wrap || wrap.classList.contains('is-broken')) return;
@@ -13027,7 +13111,27 @@ window.ClipViewMasonry = Masonry;
       if (e.key === 'Escape' && bkDrawer?.classList.contains('open')) closeBackup();
     });
 
-    async function refreshBackupStatus({ lite = false } = {}) {
+    let backupStatusInFlight = null;
+    let backupStatusLastLiteAt = 0;
+    /**
+     * Boot used to fire /api/backup/status 3x (800ms timer + two SSE `backup_status`
+     * messages) — three full tunnel round trips before the wall had even settled.
+     * One in flight at a time, and lite polls are throttled.
+     */
+    function refreshBackupStatus(opts) {
+      const lite = !!(opts && opts.lite);
+      if (backupStatusInFlight) {
+        // A full read (drawer open) must not be answered with lite data — chain it.
+        return lite ? backupStatusInFlight : backupStatusInFlight.then(() => refreshBackupStatus({ lite: false }));
+      }
+      const now = Date.now();
+      if (lite && now - backupStatusLastLiteAt < 5000) return Promise.resolve();
+      if (lite) backupStatusLastLiteAt = now;
+      backupStatusInFlight = fetchBackupStatus({ lite }).finally(() => { backupStatusInFlight = null; });
+      return backupStatusInFlight;
+    }
+
+    async function fetchBackupStatus({ lite = false } = {}) {
       const t0 = performance.now();
       const kind = lite ? 'lite' : 'full';
       try {

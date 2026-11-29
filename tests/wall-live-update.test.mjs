@@ -719,3 +719,31 @@ test('a model row with no card in the DOM is reported and healed, never skipped'
   assert.match(presence, /wallBootInflight/);
   assert.match(html, /wall_card_missing: \{ label: '[^']+', unit: 'count', budget: 0 \}/);
 });
+
+test('mergeHead coalesces SSE bursts into one round trip', () => {
+  // On the public tunnel a wall pass is a full ~0.5s round trip. An SSE burst used to
+  // fire mergeHead once per message, so N messages = N head fetches. `_inflight` +
+  // `_again` keep it single-flight and re-run exactly once afterwards.
+  const src = fnSource('mergeHead');
+  assert.match(src, /if \(mergeHead\._inflight\) \{/, 'a second call must not start a second fetch');
+  assert.match(src, /mergeHead\._again = true/, 'the message arriving mid-flight must not be dropped');
+  assert.match(src, /mergeHead\._again = false;/, 'the coalesced pass must be consumed');
+  assert.match(src, /await reapGhostCards\(ghosts\)/g);
+});
+
+test('feed thumbs use the grid tier and survive a transient failure', () => {
+  // 640px-short-edge JPEGs cost 150-250KB on a hop that moves ~500KB/s while the wall
+  // clamps the card to <=267x200 CSS. `grid` (480px) is the same pixels for ~55% of the
+  // bytes. And a single tunnel hiccup must not paint "图片无法加载" forever: the error
+  // handler retries with a cache-busting `rt=` before giving up.
+  const thumb = fnSource('thumbSrc');
+  assert.match(thumb, /size=grid&cv=4/);
+  const wire = fnSource('wireThumb');
+  assert.doesNotMatch(wire, /once: true/, 'a once-only error handler cannot retry');
+  assert.match(wire, /wrap\.dataset\.thumbRetry/);
+  assert.match(wire, /next\.searchParams\.set\('rt'/);
+  assert.match(wire, /if \(!wrap\.isConnected \|\| !img\.isConnected\) return;/, 'a repaint abort is not a failure');
+  assert.match(fnSource('retryBrokenThumbs'), /thumbRetryAll/);
+  assert.match(html, /addEventListener\('online', \(\) => setTimeout\(retryBrokenThumbs/);
+  assert.match(fnSource('refreshBackupStatus'), /backupStatusLastLiteAt < 5000/);
+});
