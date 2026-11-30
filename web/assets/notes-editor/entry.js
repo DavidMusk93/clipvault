@@ -1,4 +1,4 @@
-import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, Decoration, ViewPlugin, WidgetType } from '@codemirror/view'
+import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, Decoration, ViewPlugin, WidgetType, showTooltip } from '@codemirror/view'
 import { EditorState, EditorSelection, Prec, StateField, StateEffect } from '@codemirror/state'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
@@ -11,6 +11,7 @@ import { mountNotesPreview } from '../../notes-preview.mjs'
 import { extractCalcExpr, formatCheckpoint, hrStampBlock, inFence, isHrLine, isStampLine, tryEval } from '../../notes-calc.mjs'
 import { wrapAtomicTokens, guardRanges } from '../notes-wrap.mjs'
 import { findRanges } from '../../notes-find.mjs'
+import { proseTarget, loadIgnored, ignoreWord } from '../../notes-spell.mjs'
 
 /* ── personal-lm: 打字补全（ghost text）+ 个人风格初稿 ─────────────
    服务: cv-lm serve @ 127.0.0.1:8788（LaunchAgent com.davidmusk.clipvault-lm）
@@ -93,27 +94,11 @@ function acceptLmGhostWord(v) {
   return true
 }
 
-/* ── 输入纠错（词典层）：刚打完的词若疑似拼写错误 → 轻提示 chip。
-   原则：永不自动替换；单击或 ⌘. 接受；继续打字 / Esc 即消失 ── */
+/* ── 输入纠错（词典层）：Apple 式反馈 —— 只给可疑词加虚线下划线 + 词上方浮层，
+   建议文本永不进正文（不挤动排版）。单击浮层 / ⌘. 采纳；继续打字 / Esc / 点别处即消失。
+   "哪个词值得问" 的判定在 notes-spell.mjs，后端只做词典近邻。 ── */
 const setLmFix = StateEffect.define()
 const clearLmFix = StateEffect.define()
-
-class LmFixWidget extends WidgetType {
-  constructor(from, bad, good) { super(); this.from = from; this.bad = bad; this.good = good }
-  eq(o) { return o.from === this.from && o.bad === this.bad && o.good === this.good }
-  toDOM() {
-    const s = document.createElement('span')
-    s.className = 'cm-lm-fix'
-    s.textContent = ` ${this.bad} → ${this.good}`
-    s.title = '疑似拼写错误 · 单击或 ⌘. 采纳'
-    s.addEventListener('mousedown', (e) => {
-      e.preventDefault()
-      window.dispatchEvent(new CustomEvent('cv-lm-fix-accept', { detail: this }))
-    })
-    return s
-  }
-  ignoreEvent() { return false }
-}
 
 const lmFixField = StateField.define({
   create() { return null },
@@ -122,71 +107,128 @@ const lmFixField = StateField.define({
       if (e.is(setLmFix)) return e.value
       if (e.is(clearLmFix)) return null
     }
-    if (tr.docChanged) return null   // 打字即消失
-    return v
+    if (!v || !tr.docChanged) return v
+    // 词原样还在就跟着编辑走（下划线不该因为你在别处打字就消失）
+    const from = tr.changes.mapPos(v.from, -1)
+    const to = tr.changes.mapPos(v.to, 1)
+    if (to - from !== v.bad.length || tr.state.sliceDoc(from, to) !== v.bad) return null
+    return { ...v, from, to, caret: tr.changes.mapPos(v.caret, 1) }
   },
-  provide: (f) => EditorView.decorations.from(f, (v) => {
-    if (!v) return Decoration.none
-    return Decoration.set([Decoration.widget({
-      widget: new LmFixWidget(v.from, v.bad, v.good), side: 1,
-    }).range(v.pos)])
-  }),
+  provide: (f) => [
+    EditorView.decorations.from(f, (v) => {
+      if (!v) return Decoration.none
+      return Decoration.set([Decoration.mark({ class: 'cm-lm-fix-word' }).range(v.from, v.to)])
+    }),
+    showTooltip.compute([f], (state) => {
+      const v = state.field(f, false)
+      if (!v) return null
+      const sel = state.selection.main
+      // 只在光标还停在"刚敲完那个词"的位置时浮出来：写到别处不该被挡
+      if (!sel.empty || sel.head !== v.caret) return null
+      return {
+        pos: v.to,
+        above: true,
+        arrow: true,
+        fix: v,
+        eq: (o) => !!o && o.fix && o.fix.from === v.from && o.fix.bad === v.bad && o.fix.good === v.good,
+        create(view) {
+          const dom = document.createElement('div')
+          dom.className = 'cm-lm-fix-pop'
+          dom.setAttribute('role', 'button')
+          dom.setAttribute('aria-label', `改为 ${v.good}`)
+          const good = document.createElement('span')
+          good.className = 'cm-lm-fix-good'
+          good.textContent = v.good
+          const hint = document.createElement('span')
+          hint.className = 'cm-lm-fix-hint'
+          hint.textContent = '⌘. 采纳 · Esc 忽略'
+          dom.append(good, hint)
+          dom.addEventListener('mousedown', (e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            applyLmFix(view, view.state.field(lmFixField, false))
+          })
+          return { dom }
+        },
+      }
+    }),
+  ],
 })
 
-function acceptLmFix(v) {
-  const f = v.state.field(lmFixField, false)
-  if (!f) return false
-  const pos = v.state.selection.main.head
-  // 词必须仍在原位（光标在词后、无其他编辑）
-  const bad = v.state.sliceDoc(f.from, f.pos)
-  if (bad !== f.bad) return false
-  v.dispatch({
-    changes: { from: f.from, to: f.pos, insert: f.good },
-    selection: { anchor: f.from + f.good.length },
+function applyLmFix(view, fix) {
+  if (!fix) return false
+  if (view.state.sliceDoc(fix.from, fix.to) !== fix.bad) return false
+  view.dispatch({
+    changes: { from: fix.from, to: fix.to, insert: fix.good },
+    selection: { anchor: fix.from + fix.good.length },
     userEvent: 'input.personal-lm.fix',
   })
   return true
 }
 
+function acceptLmFix(v) { return applyLmFix(v, v.state.field(lmFixField, false)) }
+
+/* 输入法组字 / 失焦：立刻收起（中文候选阶段弹英文提示是最糟的时机） */
+const lmFixGuards = EditorView.domEventHandlers({
+  compositionstart: (e, view) => {
+    if (view.state.field(lmFixField, false)) view.dispatch({ effects: clearLmFix.of({}) })
+    return false
+  },
+  blur: (e, view) => {
+    if (view.state.field(lmFixField, false)) view.dispatch({ effects: clearLmFix.of({}) })
+    return false
+  },
+})
+
+const lmFixIgnored = loadIgnored()
 let lmFixTimer = 0
-let lmFixPending = ''   // 上次已请求的词，避免重复请求
+let lmFixPending = ''   // 同一个词只打扰一次
+
+function inlineCodeAt(state, pos) {
+  const line = state.doc.lineAt(pos)
+  return ((state.sliceDoc(line.from, pos).match(/`/g) || []).length) % 2 === 1
+}
+
 const lmFixer = EditorView.updateListener.of((u) => {
   if (!u.docChanged) return
   const view = u.view
   const tr = u.transactions[u.transactions.length - 1]
-  if (tr && (tr.userEvent || '').startsWith('input.personal-lm.accept')) return
+  if (tr && (tr.userEvent || '').startsWith('input.personal-lm')) return
+  if (view.composing) return
   const cur = view.state.selection.main
-  if (!cur.empty) { view.dispatch({ effects: clearLmFix.of({}) }); return }
-  // 触发条件：刚敲了词尾分隔符（空格/标点/换行）→ 检查它前面的那个词
-  const ch = u.state.doc.sliceString(Math.max(0, cur.head - 1), cur.head)
-  if (!/^[\s，。；、：！？,.;:!?)】》"']$/.test(ch)) return
+  if (!cur.empty) return
   const line = view.state.doc.lineAt(cur.head)
-  const before = line.text.slice(0, cur.head - line.from - 1)
-  const m = before.match(/([\u4e00-\u9fff]{2,4}|[A-Za-z][A-Za-z0-9_-]{3,20})$/)
-  if (!m) return
-  const word = m[1]
-  if (word === lmFixPending) return
+  const target = proseTarget({
+    before: view.state.sliceDoc(line.from, cur.head),
+    after: view.state.sliceDoc(cur.head, line.to),
+    inCode: inFence(prevLines(view.state, line.number)) || inlineCodeAt(view.state, cur.head),
+    ignored: lmFixIgnored,
+  })
+  if (!target || target.word === lmFixPending) return
+  const from = line.from + target.start
+  const to = line.from + target.end
+  const word = target.word
+  const caret = cur.head
   clearTimeout(lmFixTimer)
-  const pos = cur.head
   lmFixTimer = setTimeout(() => {
+    if (view.state.sliceDoc(from, to) !== word) return
     lmFixPending = word
     fetch(LM_URL + '/correct', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ word }),
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         const good = d && d.suggestion
+        if (!good || good === word) return
         const now = view.state.selection.main
-        if (!good || !now.empty) return
-        // 词仍原样在光标前才提示
-        if (view.state.sliceDoc(Math.max(0, pos - word.length - 1), pos - 1) !== word) return
-        view.dispatch({ effects: setLmFix.of({
-          from: pos - 1 - word.length, pos, bad: word, good,
-        }) })
+        // 词还在原位、光标仍停在词后的分隔符（用户没走开）才提示
+        if (!now.empty || now.head !== caret || view.state.sliceDoc(from, to) !== word) return
+        view.dispatch({ effects: setLmFix.of({ from, to, bad: word, good, caret: now.head }) })
       })
       .catch(() => {})
-  }, 250)
+  }, 300)
 })
 
 function lmCompose(v) {
@@ -674,7 +716,10 @@ function acceptCalc(view) {
 }
 
 function dismissCalc(view) {
-  if (view.state.field(lmFixField, false)) {
+  const fix = view.state.field(lmFixField, false)
+  if (fix) {
+    // Esc = "这个词别管了"：记进忽略表，别在同一个词上反复打扰
+    ignoreWord(fix.bad)
     view.dispatch({ effects: clearLmFix.of({}) })
     return true
   }
@@ -682,27 +727,6 @@ function dismissCalc(view) {
   view.dispatch({ effects: clearCalc.of(null) })
   return true
 }
-
-// chip 单击采纳（widget 内 mousedown 转发）
-window.addEventListener('cv-lm-fix-accept', (e) => {
-  const f = e.detail
-  const root = document.querySelector('.notes-source .cm-editor')
-  if (!root || !root.cmView) return
-})   // 实际采纳走 acceptLmFix（⌘.）；单击路径在 widget 里直接改文档
-window.addEventListener('cv-lm-fix-accept', (e) => {
-  const { from, bad, good } = e.detail
-  const cm = document.querySelector('.notes-source .cm-editor')
-  if (!cm) return
-  const view = cm.cmView?.view
-  if (!view) return
-  const pos = view.state.selection.main.head
-  if (view.state.sliceDoc(from, pos) !== bad) return
-  view.dispatch({
-    changes: { from, to: pos, insert: good },
-    selection: { anchor: from + good.length },
-    userEvent: 'input.personal-lm.fix',
-  })
-})
 
 function stampHrCheckpoint(view) {
   const sel = view.state.selection.main
@@ -1076,6 +1100,7 @@ async function mount(root, opts) {
       lmFixField,
       lmCompleter,
       lmFixer,
+      lmFixGuards,
       EditorView.inputHandler.of(notesInput),
       Prec.highest(keymap.of([
         { key: 'Tab', run: acceptLmGhost },

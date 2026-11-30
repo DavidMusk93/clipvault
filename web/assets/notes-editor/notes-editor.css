@@ -536,25 +536,47 @@
   .cm-lm-ghost { color: var(--notes-ghost-dark, #6e6e78); }
 }
 
-/* ── personal-lm 输入纠错 chip（可点击，不自动改） ── */
-.cm-lm-fix {
-  margin-left: 2px;
-  padding: 1px 7px;
-  border: 1px solid var(--notes-fix-border, rgba(255, 149, 0, 0.45));
-  border-radius: 9px;
-  background: var(--notes-fix-bg, rgba(255, 149, 0, 0.08));
-  color: var(--notes-fix-fg, #b06000);
+/* ── personal-lm 输入纠错：Apple 式反馈 ──
+   可疑词只加虚线下划线（正文排版一动不动），建议放在词上方的浮层里；
+   浮层是 overlay，不是文档内容，所以永远不会挤动你正在写的这一行。 */
+.cm-lm-fix-word {
+  text-decoration: underline dotted var(--notes-fix-line, rgba(191, 90, 0, 0.72));
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.cm-tooltip.cm-lm-fix-pop {
+  display: flex;
+  margin: 4px 0;
+  align-items: baseline;
+  gap: 7px;
+  padding: 3px 9px;
+  border: 0.5px solid rgba(0, 0, 0, 0.08);
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.08);
   font-size: 12px;
+  line-height: 1.5;
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
 }
-.cm-lm-fix:hover { background: var(--notes-fix-bg-hover, rgba(255, 149, 0, 0.16)); }
-@media (prefers-color-scheme: dark) {
-  .cm-lm-fix {
-    border-color: var(--notes-fix-border-dark, rgba(255, 159, 10, 0.4));
-    background: var(--notes-fix-bg-dark, rgba(255, 159, 10, 0.1));
-    color: var(--notes-fix-fg-dark, #ffb340);
-  }
-  .cm-lm-fix:hover { background: var(--notes-fix-bg-hover-dark, rgba(255, 159, 10, 0.2)); }
+.cm-lm-fix-good {
+  color: var(--notes-fix-fg, #b06000);
+  font-size: 13px;
+  font-weight: 600;
 }
+.cm-lm-fix-hint {
+  color: var(--notes-fix-hint, #86868b);
+  font-size: 11px;
+}
+@media (prefers-color-scheme: dark) {
+  .cm-lm-fix-word { text-decoration-color: var(--notes-fix-line-dark, rgba(255, 179, 64, 0.8)); }
+  .cm-tooltip.cm-lm-fix-pop {
+    border-color: rgba(255, 255, 255, 0.1);
+    background: #2c2c2e;
+    box-shadow: 0 3px 16px rgba(0, 0, 0, 0.5);
+  }
+  .cm-lm-fix-good { color: var(--notes-fix-fg-dark, #ffb340); }
+  .cm-lm-fix-hint { color: var(--notes-fix-hint-dark, #98989d); }
+}
+

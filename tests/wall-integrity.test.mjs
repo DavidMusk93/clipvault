@@ -192,7 +192,7 @@ test('highlight.js loads on demand, not on wall boot', () => {
 test('notes editor bundle is loaded lazily, not on wall boot', () => {
   assert.doesNotMatch(html, /<script src="\/assets\/notes-editor\/notes-editor\.js/);
   assert.match(html, /function loadNotesEditorBundle\(\)/);
-  assert.match(html, /s\.src = '\/assets\/notes-editor\/notes-editor\.js\?v=n35'/);
+  assert.match(html, /s\.src = '\/assets\/notes-editor\/notes-editor\.js\?v=n36'/);
 });
 
 test('wall card prose wraps token-atomically, pan surfaces untouched', () => {
