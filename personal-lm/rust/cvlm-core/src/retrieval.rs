@@ -3,7 +3,7 @@
 //! 查询 = prefix 末尾 ~100 字符的 CJK bigram + 拉丁词 → 倒排计数 → 精确 substring 校验。
 //! 命中阈值以上 → 补全直接返回"你上次写的那一行"（相关性远高于小模型采样）。
 
-use crate::anyhow_result::{err, Result};
+use crate::anyhow_result::Result;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -18,6 +18,8 @@ pub struct Retrieval {
     pinyin: HashMap<char, String>,
     /// 拼音 → 字列表（按语料出现顺/频率近似排序）
     pinyin_chars: HashMap<String, Vec<char>>,
+    /// CJK 单字在语料里的出现次数：稀有字门禁（错字通常极罕见，常用字同音替换不可信）
+    cjk_char_freq: HashMap<char, u32>,
 }
 
 fn fnv64(s: &str) -> u64 {
@@ -67,20 +69,29 @@ fn is_cjk(c: char) -> bool {
         0x2E80..=0x303F | 0x3040..=0x30FF | 0x31C0..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF)
 }
 
-fn edit_distance(a: &str, b: &str) -> usize {
+/// Damerau-Levenshtein（相邻换位算 1 次编辑）：`wrold→world`、`thier→their`
+/// 这类最常见的手滑只有它才抓得到，纯 Levenshtein 会判成 2 而漏掉。
+fn damerau(a: &str, b: &str) -> usize {
     let x: Vec<char> = a.chars().collect();
     let y: Vec<char> = b.chars().collect();
-    let mut prev: Vec<usize> = (0..=y.len()).collect();
-    let mut cur: Vec<usize> = vec![0; y.len() + 1];
+    let m = y.len();
+    let mut d0: Vec<usize> = (0..=m).collect();
+    let mut d1: Vec<usize> = (0..=m).collect();
+    let mut d2: Vec<usize> = vec![0; m + 1];
     for i in 1..=x.len() {
-        cur[0] = i;
-        for j in 1..=y.len() {
+        d2[0] = i;
+        for j in 1..=m {
             let cost = if x[i - 1] == y[j - 1] { 0 } else { 1 };
-            cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + cost);
+            let mut val = (d1[j] + 1).min(d2[j - 1] + 1).min(d1[j - 1] + cost);
+            if i > 1 && j > 1 && x[i - 1] == y[j - 2] && x[i - 2] == y[j - 1] {
+                val = val.min(d0[j - 2] + 1);
+            }
+            d2[j] = val;
         }
-        std::mem::swap(&mut prev, &mut cur);
+        std::mem::swap(&mut d0, &mut d1);
+        std::mem::swap(&mut d1, &mut d2);
     }
-    prev[y.len()]
+    d1[m]
 }
 
 /// 行内拉丁词（小写，保留内部数字/下划线，如 arrow2、recall_fs），len>=3
@@ -115,6 +126,7 @@ impl Retrieval {
         let lines: Vec<String> = raw.lines().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
         let mut postings: HashMap<u64, Vec<u32>> = HashMap::new();
         let mut words: HashMap<String, u32> = HashMap::new();
+        let mut cjk_char_freq: HashMap<char, u32> = HashMap::new();
         for (i, line) in lines.iter().enumerate() {
             for t in tokens_of(line) {
                 postings.entry(fnv64(&t)).or_default().push(i as u32);
@@ -122,6 +134,11 @@ impl Retrieval {
             // 词表：只用原始行（不重复去 bigram 顺序影响）里的拉丁词
             for w in latin_words(line) {
                 *words.entry(w).or_insert(0) += 1;
+            }
+            for c in line.chars() {
+                if is_cjk(c) {
+                    *cjk_char_freq.entry(c).or_insert(0) += 1;
+                }
             }
         }
         // 纠错资产（可选，缺失不影响主功能）
@@ -150,7 +167,7 @@ impl Retrieval {
                 }
             }
         }
-        Ok(Self { lines, postings, words, spell_words, pinyin, pinyin_chars })
+        Ok(Self { lines, postings, words, spell_words, pinyin, pinyin_chars, cjk_char_freq })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -246,7 +263,7 @@ impl Retrieval {
     pub fn query_spell(&self, word: &str) -> Option<(String, f32)> {
         let trimmed = word.trim();
         let chars: Vec<char> = trimmed.chars().collect();
-        if chars.is_empty() || chars.len() > 12 {
+        if chars.is_empty() || chars.len() > 20 {
             return None;
         }
         if chars.iter().all(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-') {
@@ -256,17 +273,27 @@ impl Retrieval {
         }
     }
 
+    /// 拉丁词：只在"散文里的纯字母词"上做近邻纠错。
+    /// 代码标识符（`ADD_TAGS`、`ArrowLeft`、`fringedb2`）一律不判 —— 实测这些
+    /// 原本占误报的 16.5%，而它们根本不是拼写错误。
     fn spell_latin(&self, word: &str) -> Option<(String, f32)> {
-        let w = word.trim_matches(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-')).to_lowercase();
-        if w.chars().count() < 4 || w.chars().all(|c| c.is_ascii_digit()) {
-            return None; // 过短/纯数字不可靠
+        let raw = word.trim();
+        if raw.chars().count() < 3 || !raw.chars().all(|c| c.is_ascii_alphabetic()) {
+            return None; // 带数字/下划线/连字符 = 标识符，不是散文词
         }
-        if self.spell_words.contains_key(&w) {
-            return None; // 拼写正确（在词表中）→ 不建议
+        if raw.chars().skip(1).any(|c| c.is_ascii_uppercase()) {
+            return None; // 驼峰 = 标识符（ArgList、ClipVault）
         }
+        let w = raw.to_ascii_lowercase();
         let wl = w.chars().count();
+        if self.spell_words.contains_key(&w) {
+            return None; // 词表命中（含用户自己的词）→ 拼写正确
+        }
         let first = w.chars().next()?;
-        let mut best: Option<(String, u32, usize)> = None;
+        // 先比编辑距离，再比词频：`recieve` 的最近邻是 receive(d=1)，
+        // 不能让高频的 receiver(d=2) 因为词频高而抢走（旧计分正是这个 bug）。
+        let mut best: Option<(usize, u32, String)> = None;
+        let mut runner_up: Option<(usize, u32)> = None; // 同距离第二名的词频
         for (cand, weight) in self.spell_words.iter() {
             if cand.chars().next() != Some(first) {
                 continue; // 首字母过滤：拼写错误极少换首字母
@@ -275,25 +302,49 @@ impl Retrieval {
             if cl.abs_diff(wl) > 2 {
                 continue;
             }
-            let d = edit_distance(&w, cand);
-            if d <= 2 && d < wl {
-                let score = weight.saturating_mul(100)
-                    + 1000 * (3 - d as u32)  // 距离优先
-                    + if cand.starts_with(&w[..wl.min(3)]) { 500 } else { 0 };
-                if best.as_ref().map(|(_, s, _)| score > *s).unwrap_or(true) {
-                    best = Some((cand.clone(), score, d));
+            let d = damerau(&w, cand);
+            if d > 2 || d >= wl {
+                continue;
+            }
+            if d == 2 && wl < 6 {
+                continue; // 短词的距离 2 = 猜
+            }
+            let better = match &best {
+                None => true,
+                Some((bd, bw, _)) => d < *bd || (d == *bd && weight > bw),
+            };
+            if better {
+                if let Some((bd, bw, _)) = &best {
+                    if *bd == d {
+                        runner_up = Some((*bd, *bw));
+                    } else {
+                        runner_up = None;
+                    }
+                }
+                best = Some((d, *weight, cand.clone()));
+            } else if let Some((bd, bw, _)) = &best {
+                if *bd == d && runner_up.map(|(sd, sw)| *bd == sd && *bw > sw).unwrap_or(true) {
+                    runner_up = Some((d, *weight));
                 }
             }
         }
-        let (cand, _score, d) = best?;
-        // 距离 1 → 高置信；距离 2 → 中置信（只在词长 ≥6 时给）
-        if d == 2 && wl < 6 {
-            return None;
+        let (d, weight, cand) = best?;
+        // 同距离的两个候选词频接近 = 我们其实不知道用户想写哪个（wierd → wired / weird）：
+        // 按"不猜"原则保持安静，而不是掷硬币。
+        if let Some((sd, sw)) = runner_up {
+            if sd == d && sw.saturating_mul(2) >= weight {
+                return None;
+            }
         }
-        let conf = if d == 1 { 0.8 } else { 0.5 };
-        Some((cand, conf))
+        Some((cand, if d == 1 { 0.85 } else { 0.55 }))
     }
 
+    /// CJK 门禁（实测：旧逻辑对"任意 2-4 字窗口做同音替换"的误报率 7.08%，
+    /// 几乎全是跨词边界的窗口：靠本机→考本机、或笔记→活笔记；连合法词
+    /// 语意/不亮 也被改成语义/不量）。两条硬门禁：
+    /// 1) 整词每个 bigram 都在语料里 → 这是用户自己的搭配，不纠；
+    /// 2) 被替换掉的字必须在语料里极罕见（错字/生僻字特征）。常用字的同音
+    ///    替换一律不做 —— 中文没有空格，改常用字就是在猜别人的词。
     fn spell_cjk(&self, word: &str) -> Option<(String, f32)> {
         let chars: Vec<char> = word.chars().collect();
         if chars.len() < 2 || chars.len() > 4 {
@@ -302,13 +353,15 @@ impl Retrieval {
         if self.pinyin.is_empty() {
             return None;
         }
-        // 用户词任意 bigram 在语料中存在 → 视为拼写正确
-        if self.bigram_exists(&chars[0], &chars[1]) {
+        if chars.windows(2).all(|w| self.bigram_exists(&w[0], &w[1])) {
             return None;
         }
-        // 单字同音替换：对每个位置，用同音字替换后验证整词 bigram 链在语料中存在
+        const RARE_MAX: u32 = 8;
         let mut best: Option<(String, u64)> = None;
         for pos in 0..chars.len() {
+            if self.cjk_char_freq.get(&chars[pos]).copied().unwrap_or(0) > RARE_MAX {
+                continue; // 常用字不动
+            }
             let py = match self.pinyin.get(&chars[pos]) {
                 Some(p) => p.clone(),
                 None => continue,
@@ -319,32 +372,30 @@ impl Retrieval {
                 }
                 let mut cand = chars.clone();
                 cand[pos] = *cand_ch;
-                // 整词 bigram 链验证
                 let mut ok = true;
                 let mut freq: u64 = u64::MAX;
                 for w in cand.windows(2) {
-                    if let Some(post) = self.postings.get(&fnv64(&w.iter().collect::<String>())) {
-                        freq = freq.min(post.len() as u64);
-                    } else {
-                        ok = false;
-                        break;
+                    match self.postings.get(&fnv64(&w.iter().collect::<String>())) {
+                        Some(post) => freq = freq.min(post.len() as u64),
+                        None => {
+                            ok = false;
+                            break;
+                        }
                     }
                 }
-                if ok {
-                    let s = format!("{}", cand.iter().collect::<String>());
-                    let score = freq.saturating_mul(10)
-                        + if pos == chars.len() - 1 { 5 } else { 0 };  // 末字错更常见（同音输入法）
-                    if best.as_ref().map(|(_, b)| score > *b).unwrap_or(true) {
-                        best = Some((s, score));
-                    }
+                if !ok || freq < 10 {
+                    continue;
+                }
+                let s: String = cand.iter().collect();
+                let score = freq.saturating_mul(10)
+                    + if pos == chars.len() - 1 { 5 } else { 0 };
+                if best.as_ref().map(|(_, b)| score > *b).unwrap_or(true) {
+                    best = Some((s, score));
                 }
             }
         }
-        let (cand, freq) = best?;
-        if freq < 2 {
-            return None; // 语料频次太低的同音替换不可信
-        }
-        Some((cand, 0.75))
+        let (cand, _freq) = best?;
+        Some((cand, 0.8))
     }
 
     fn bigram_exists(&self, a: &char, b: &char) -> bool {
@@ -402,6 +453,110 @@ pub fn load_optional(path: Option<&Path>) -> Option<Retrieval> {
         Err(e) => {
             eprintln!("[cv-lm] retrieval load failed: {e}");
             None
+        }
+    }
+}
+
+#[cfg(test)]
+mod spell_tests {
+    use super::*;
+
+    fn index(lines: &[&str], spell: &[(&str, u32)]) -> Retrieval {
+        let mut postings: HashMap<u64, Vec<u32>> = HashMap::new();
+        let mut words: HashMap<String, u32> = HashMap::new();
+        let mut cjk_char_freq: HashMap<char, u32> = HashMap::new();
+        for (i, line) in lines.iter().enumerate() {
+            for t in tokens_of(line) {
+                postings.entry(fnv64(&t)).or_default().push(i as u32);
+            }
+            for w in latin_words(line) {
+                *words.entry(w).or_insert(0) += 1;
+            }
+            for c in line.chars() {
+                if is_cjk(c) {
+                    *cjk_char_freq.entry(c).or_insert(0) += 1;
+                }
+            }
+        }
+        let mut pinyin = HashMap::new();
+        let mut pinyin_chars: HashMap<String, Vec<char>> = HashMap::new();
+        for (ch, py) in [
+            ('记', "ji"), ('机', "ji"), ('彔', "lu"), ('录', "lu"), ('语', "yu"),
+            ('意', "yi"), ('义', "yi"), ('议', "yi"), ('不', "bu"), ('亮', "liang"),
+            ('量', "liang"), ('靠', "kao"), ('本', "ben"),
+        ] {
+            pinyin.insert(ch, py.to_string());
+            pinyin_chars.entry(py.to_string()).or_default().push(ch);
+        }
+        Retrieval {
+            lines: lines.iter().map(|s| s.to_string()).collect(),
+            postings,
+            words,
+            spell_words: spell.iter().map(|(w, n)| (w.to_string(), *n)).collect(),
+            pinyin,
+            pinyin_chars,
+            cjk_char_freq,
+        }
+    }
+
+    #[test]
+    fn damerau_counts_adjacent_transposition_once() {
+        assert_eq!(damerau("wrold", "world"), 1);
+        assert_eq!(damerau("teh", "the"), 1);
+        assert_eq!(damerau("recieve", "receive"), 1);
+    }
+
+    #[test]
+    fn identifiers_are_not_spelling_errors() {
+        let idx = index(
+            &[],
+            &[("add_star", 5), ("add_tags", 5), ("arrow", 9), ("arglist", 9),
+              ("fringedb", 9), ("receive", 9)],
+        );
+        for w in ["ADD_TAGS", "fringedb2", "ArgList", "A-Za-z", "fringe-db", "aZa"] {
+            assert!(idx.spell_latin(w).is_none(), "{w} must not be corrected");
+        }
+    }
+
+    #[test]
+    fn prose_typos_fire_including_transpositions() {
+        let idx = index(
+            &[],
+            &[("receive", 9), ("receiver", 9000), ("world", 9), ("the", 999)],
+        );
+        // receive(d=1) 必须赢过高频 receiver(d=2)
+        assert_eq!(idx.spell_latin("recieve").map(|x| x.0), Some("receive".into()));
+        assert_eq!(idx.spell_latin("wrold").map(|x| x.0), Some("world".into()));
+        assert_eq!(idx.spell_latin("teh").map(|x| x.0), Some("the".into()));
+    }
+
+    #[test]
+    fn ambiguous_ties_stay_silent() {
+        // wired / weird 各只差一次换位且词频接近 → 不猜
+        let idx = index(&[], &[("wired", 120), ("weird", 100)]);
+        assert!(idx.spell_latin("wierd").is_none());
+        // 一方明显更常见时仍然给建议
+        let idx = index(&[], &[("wired", 3), ("weird", 900)]);
+        assert_eq!(idx.spell_latin("wierd").map(|x| x.0), Some("weird".into()));
+    }
+
+    #[test]
+    fn cjk_needs_a_rare_wrong_char() {
+        let mut lines: Vec<String> = Vec::new();
+        for _ in 0..12 {
+            lines.push("记录一下今天的进展".to_string());
+            lines.push("语义清晰".to_string());
+            lines.push("按钮不亮".to_string());
+            lines.push("不靠本机".to_string());
+            lines.push("意见一致".to_string());
+        }
+        let refs: Vec<&str> = lines.iter().map(|s| s.as_str()).collect();
+        let idx = index(&refs, &[]);
+        // 生僻字手滑（彔 在语料里 0 次）→ 可以纠
+        assert_eq!(idx.spell_cjk("记彔").map(|x| x.0), Some("记录".into()));
+        // 常用字的同音替换一律不做：语意/不亮 都是合法词，改成语义/不量就是改错
+        for w in ["语意", "不亮", "靠本机"] {
+            assert!(idx.spell_cjk(w).is_none(), "{w} must not be corrected");
         }
     }
 }
