@@ -433,7 +433,7 @@ test('split panes sync source and preview scroll', () => {
   assert.doesNotMatch(entry, /best\.offsetTop/);
   assert.doesNotMatch(entry, /mapLineToScrollTop/);
   assert.match(css, /\.notes-preview-inner \{[\s\S]{0,80}position:\s*relative/);
-  assert.match(html, /notes-editor\.js\?v=n34/);
+  assert.match(html, /notes-editor\.js\?v=n35/);
   assert.match(html, /notes-editor\.css\?v=n34/);
 });
 
