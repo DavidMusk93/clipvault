@@ -1,0 +1,36 @@
+{
+ "engine": "qwen",
+ "built": "2026-12-08T11:08:11Z",
+ "completion": {
+  "cases": 25,
+  "exact_rate": 0.08,
+  "match4_rate": 0.16,
+  "lcp_mean": 0.098,
+  "nonempty_rate": 1.0,
+  "p50_ms": 485.0,
+  "p90_ms": 821.0
+ },
+ "semantic": {
+  "cases": 25,
+  "hit_rate": 0.0,
+  "nonempty_rate": 1.0,
+  "p50_ms": 100.0,
+  "p90_ms": 117.0
+ },
+ "correction": {
+  "cases": 25,
+  "exact_rate": 0.0,
+  "sim_mean": 0.5447,
+  "nonempty_rate": 1.0,
+  "p50_ms": 136.0,
+  "p90_ms": 250.0
+ },
+ "style": {
+  "cases": 6,
+  "lcp_mean": 0.0014,
+  "chars_mean": 310.2,
+  "nonempty_rate": 1.0,
+  "p50_ms": 1035.0,
+  "p90_ms": 1111.0
+ }
+}
