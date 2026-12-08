@@ -12,9 +12,84 @@
 
 use cvlm_core::{Engine, GenParams, SharedEngine};
 use serde_json::{json, Value};
+use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use std::path::PathBuf;
+
+/// 最近的请求耗时（route, ms），/status 用它出 p50/p90。上限 256 条。
+fn recent() -> &'static Mutex<VecDeque<(String, u64)>> {
+    static R: OnceLock<Mutex<VecDeque<(String, u64)>>> = OnceLock::new();
+    R.get_or_init(|| Mutex::new(VecDeque::with_capacity(256)))
+}
+
+struct Rec {
+    route: String,
+    t0: Instant,
+}
+
+impl Rec {
+    fn new(route: &str) -> Self {
+        Rec { route: route.to_string(), t0: Instant::now() }
+    }
+}
+
+impl Drop for Rec {
+    fn drop(&mut self) {
+        let ms = self.t0.elapsed().as_millis() as u64;
+        if let Ok(mut q) = recent().lock() {
+            if q.len() >= 256 {
+                q.pop_front();
+            }
+            q.push_back((self.route.clone(), ms));
+        }
+    }
+}
+
+/// 探一个本机下游（TCP + 简易 HTTP GET），200ms 超时；不能拖慢主路径。
+fn probe(port: u16, path: &str) -> Value {
+    let t0 = Instant::now();
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let mut s = match TcpStream::connect_timeout(&addr, Duration::from_millis(120)) {
+        Ok(s) => s,
+        Err(_) => return json!({"up": false}),
+    };
+    let _ = s.set_read_timeout(Some(Duration::from_millis(250)));
+    let req = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+    if s.write_all(req.as_bytes()).is_err() {
+        return json!({"up": false});
+    }
+    let mut buf = Vec::new();
+    let mut tmp = [0u8; 1024];
+    loop {
+        match s.read(&mut tmp) {
+            Ok(0) => break,
+            Ok(n) => {
+                buf.extend_from_slice(&tmp[..n]);
+                if buf.len() > 8192 {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    let txt = String::from_utf8_lossy(&buf);
+    let up = txt.contains("200 OK");
+    let body = txt.split("\r\n\r\n").nth(1).unwrap_or("").trim().to_string();
+    json!({"up": up, "latency_ms": t0.elapsed().as_millis() as u64,
+           "body": if body.len() > 300 { body[..300].to_string() } else { body }})
+}
+
+fn pct(v: &mut [u64], p: f64) -> Option<u64> {
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_unstable();
+    let i = ((v.len() as f64 - 1.0) * p).round() as usize;
+    Some(v[i.min(v.len() - 1)])
+}
 
 fn default_bundle() -> PathBuf {
     if let Ok(v) = std::env::var("CVLM_BUNDLE") {
@@ -180,6 +255,37 @@ fn handle_conn(mut stream: TcpStream, shared: &SharedEngine, retrieval: std::syn
         return;
     }
     match (method.as_str(), path.split('?').next().unwrap_or("/")) {
+        ("GET", "/status") => {
+            let _rec = Rec::new("/status");
+            let loaded = shared.version();
+            let (p50, p90, n) = match recent().lock() {
+                Ok(q) => {
+                    let mut v: Vec<u64> = q.iter().filter(|(r, _)| r == "/complete")
+                        .map(|(_, ms)| *ms).collect();
+                    (pct(&mut v, 0.5), pct(&mut v, 0.9), v.len())
+                }
+                Err(_) => (None, None, 0),
+            };
+            let mut body = json!({
+                "status": if loaded.is_some() { "ok" } else { "loading" },
+                "server": "cv-lm",
+                "version": loaded,
+                "bundle": std::env::var("CVLM_BUNDLE").unwrap_or_else(|_| default_bundle().display().to_string()),
+                "recent": {"complete": {"n": n, "p50_ms": p50, "p90_ms": p90}},
+                "engines": {
+                    "local_mlx_8787": probe(8787, "/health"),
+                    "qwen_8790": probe(8790, "/health"),
+                },
+                "routes": {
+                    "complete_backend": std::env::var("CVLM_COMPLETE_BACKEND").unwrap_or_default(),
+                    "compose_backend": std::env::var("CVLM_BACKEND_URL").unwrap_or_default(),
+                },
+            });
+            let degraded = !body["engines"]["local_mlx_8787"]["up"].as_bool().unwrap_or(false)
+                && !body["engines"]["qwen_8790"]["up"].as_bool().unwrap_or(false);
+            body["degraded"] = json!(degraded);
+            respond(&mut stream, "200 OK", &body);
+        }
         ("GET", "/health") => {
             let loaded = shared.version();
             respond(
@@ -190,6 +296,8 @@ fn handle_conn(mut stream: TcpStream, shared: &SharedEngine, retrieval: std::syn
             );
         }
         ("POST", "/correct") | ("POST", "/complete") | ("POST", "/compose") => {
+            let route = path.split('?').next().unwrap_or("/").to_string();
+            let _rec = Rec::new(&route);
             if let Err(e) = shared.ensure() {
                 respond(&mut stream, "503 Service Unavailable",
                         &json!({"error": format!("engine load failed: {e}")}));
