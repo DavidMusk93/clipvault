@@ -125,7 +125,7 @@ def main() -> None:
         s["msgs"].append({"ts": ts, "role": "用户" if prompt else "助手",
                           "source": source or "", "text": text})
 
-    docs, user_docs, kept, dropped = [], [], 0, 0
+    docs, user_docs, ts_rows, kept, dropped = [], [], [], 0, 0
     for s in sessions.values():
         msgs = s["msgs"]
         total = sum(len(m["text"]) for m in msgs)
@@ -147,8 +147,10 @@ def main() -> None:
                 user_lines.append(line)
                 user_used += len(line)
         docs.append((s["last_ts"], "\n".join(body)))
+        ts_rows.append((s["last_ts"].timestamp(), "\n".join(body)))
         if len(user_lines) > 1:
             user_docs.append((s["last_ts"], "\n".join(user_lines)))
+            ts_rows.append((s["last_ts"].timestamp(), "\n".join(user_lines)))
         kept += 1
 
     docs.sort(key=lambda x: x[0])
@@ -169,6 +171,10 @@ def main() -> None:
             s["msgs"] = [dict(m, ts=m["ts"].isoformat()) for m in s["msgs"]]
             f.write(json.dumps(s, ensure_ascii=False) + "\n")
 
+    with (OUT / "ts_sessions.jsonl").open("w", encoding="utf-8") as f:
+        for ts, t in ts_rows:
+            f.write(json.dumps({"ts": ts, "sha1": hashlib.sha1(t.strip().encode()).hexdigest()},
+                               ensure_ascii=False) + "\n")
     wm["session_msgs"] = sorted(seen)[-200_000:]
     wm["sessions_updated_at"] = now_iso()
     WATERMARK.write_text(json.dumps(wm, ensure_ascii=False), encoding="utf-8")

@@ -225,6 +225,7 @@ def main() -> None:
         seen = {} if args.force else wm.get("notes_seen", {})
 
         docs, version_docs, edits = [], [], []
+        ts_rows = []
         replay_mismatch, replay_steps = [], 0
         plain_match, plain_mismatch = 0, []
         for n in notes:
@@ -232,6 +233,7 @@ def main() -> None:
             text = clean_text((title + "\n" + plain).strip() if title else plain)
             if is_promising(text):
                 docs.append(text)
+                ts_rows.append((n["updated_at"] / 1000.0, text))
 
             try:
                 rep = replay_note(con, nid, args.max_versions)
@@ -261,6 +263,7 @@ def main() -> None:
                     if h in seen and not args.force:
                         continue
                     version_docs.append(vtext)
+                    ts_rows.append((vers[k][1] / 1000.0, vtext))
                     seen[h] = now_iso()
             # 编辑对：相邻版本之间的段落级 diff
             for (seq0, ts0, t0), (seq1, ts1, t1) in zip(vers, vers[1:]):
@@ -282,6 +285,10 @@ def main() -> None:
         for p in edits:
             f.write(json.dumps(p, ensure_ascii=False) + "\n")
 
+    with (OUT / "ts_notes.jsonl").open("w", encoding="utf-8") as f:
+        for ts, t in ts_rows:
+            f.write(json.dumps({"ts": ts, "sha1": hashlib.sha1(t.strip().encode()).hexdigest()},
+                               ensure_ascii=False) + "\n")
     wm["notes_seen"] = seen
     wm["notes_updated_at"] = now_iso()
     WATERMARK.write_text(json.dumps(wm, ensure_ascii=False), encoding="utf-8")

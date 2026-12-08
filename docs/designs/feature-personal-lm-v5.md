@@ -266,3 +266,40 @@ TTFT ≤ 800ms（2k 上下文）、decode ≥ 20 tok/s、常驻 RSS ≤ 32GB，�
   或云端 GPU，本地只做推理 + 上下文/检索个性化。
 - 笔记与会话含内网 IP、凭据、客户信息：全链只落本机 `corpus/` 与私有 ostore，
   绝不入 git / 公共 Hub（`PRIVACY.md` 铁律不变）。
+
+## 8. 实施记录（2026-12-08，mac-work）
+
+### 8.1 已落地
+
+| 件 | 文件 | 实测 |
+| --- | --- | --- |
+| 笔记真源 | `personal-lm/data/export_notes.py` | 436 docs / 382,781 字符；840 版本 / 782,175；**954 编辑对**；最终文本 vs `notes.plain` 375 命中 / 2 差异 |
+| 会话语料 | `personal-lm/data/export_sessions.py` | 454 会话 / 2,540,081 字符；我的提问 449 / 484,805 |
+| 时间戳索引 | `personal-lm/data/build_ts_index.py` | compose 339 / note 438 / text 6,572 / ocr 1,671 / anno 23 / nmem 4,944 / repos 4,504 |
+| 时间切分 | `personal-lm/data/build_corpus.py` | train 165.1M 字符 / valid **1,341 docs / 5.62M 字符**（12-01 之后） |
+| 四套评测 | `personal-lm/eval/suites.py` | completion / semantic / correction / style，全走 HTTP |
+| T³ 训练器 | `personal-lm/train/train.py --t3` | MLP trial step、η=0.3、first-order、保留 g_A；7.5k tok/s（ctx1024/batch8/bf16） |
+| 状态端点 | `cv-lm` `GET /status` | 聚合 8787/8790 健康、`/complete` p50/p90、路由 env、bundle 版本 |
+| 状态条 | `web/assets/model-status.mjs` | Shadow DOM 悬浮 pill，4s 轮询、不可见即停、失败退避 |
+
+### 8.2 基线（同一批用例，时间切分前）
+
+| 引擎 | completion exact | semantic hit | correction sim_gain | style lcp | p50 |
+| --- | --- | --- | --- | --- | --- |
+| `:8788` → Qwen3-1.7B v3 | 0.0% | — | — | — | 994ms |
+| `:8787` 98M（时间切分 valid） | 5.0% | 7.5% | **−0.83** | 0.003 | 47ms |
+| `:8790` Qwen（时间切分 valid） | 8.0% | **0.0%** | **−0.26** | 0.001 | 485ms |
+
+读法：训练集内 89.2%（11-23 记录）在时间切分下变成 5–8%；`sim_gain` 为负说明两个引擎
+都不会真纠错（Qwen 抄原句，98M 吐空）。这两条是 v5 要动的分母。
+
+### 8.3 训练run（进行中）
+
+`train.py --steps 6000 --block 1024 --batch 8 --layers 12 --d-model 768 --heads 12
+--lr 2e-4 --warmup 400 --resize-pos --t3 --bf16 --ckpt-name ckpt_v5.pt`
+
+- warm start：`models/personal-lm/model.safetensors`（110.6M 参数，12L/768d），pos_emb 512→1024 线性插值
+- 数据：`corpus/tokens_v2.bin` 77.27M tokens（165.1M 字符，2.14 字符/token）
+- 吞吐 7.5k tok/s → 6000 步（49M tokens）≈ 110 分钟
+- 起始 val（新数据、插值后）6.89 nats/token；训练 loss 4.5 → 观察中
+- 验收：T³ vs 无 T³ 的 paired 短跑 + 时间切分四套评测重跑（P5 收尾）
