@@ -18,8 +18,10 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PLM="$(cd "$HERE/.." && pwd)"
 SESSION="${CVLM_COLAB_SESSION:-ptrain}"
-GPU="${CVLM_COLAB_GPU:-A100}"
+GPU="${CVLM_COLAB_GPU:-L4}"
 STEPS="${2:-20000}"
+BLOCK="${CVLM_BLOCK:-1024}"
+BATCH="${CVLM_BATCH:-16}"
 LAYERS="${3:-12}"
 DMODEL="${4:-768}"
 HEADS="${5:-12}"
@@ -43,29 +45,43 @@ _upload_payload() {
 os.makedirs('$VM/train', exist_ok=True); os.makedirs('$VM/corpus', exist_ok=True)
 os.makedirs('$VM/checkpoints', exist_ok=True); os.makedirs('$VM/exports', exist_ok=True)
 print('dirs ok')"
-  echo "[colab] 上传训练代码 + 语料（tokens_weighted 33MB）…"
+  echo "[colab] 上传训练代码 + 语料（tokens_v2 gzip 后 ~65MB；直接 155MB 会 500）…"
   colab upload -s "$SESSION" "$PLM/train/model.py"       "$VM/train/model.py"
   colab upload -s "$SESSION" "$PLM/train/tokenizer.py"   "$VM/train/tokenizer.py"
   colab upload -s "$SESSION" "$PLM/train/train.py"       "$VM/train/train.py"
   colab upload -s "$SESSION" "$PLM/train/export_bundle.py" "$VM/train/export_bundle.py"
-  colab upload -s "$SESSION" "$PLM/corpus/tokens_weighted.bin" "$VM/corpus/tokens_weighted.bin"
-  colab upload -s "$SESSION" "$PLM/corpus/tokenizer.json"      "$VM/corpus/tokenizer.json"
+  gzip -9 -c "$PLM/corpus/tokens_v2.bin" > /tmp/cvlm-tokens_v2.bin.gz
+  colab upload -s "$SESSION" /tmp/cvlm-tokens_v2.bin.gz "$VM/corpus/tokens_v2.bin.gz"
+  EX gunzip "import gzip,os,shutil
+src='$VM/corpus/tokens_v2.bin.gz'; dst='$VM/corpus/tokens_v2.bin'
+if not (os.path.exists(dst) and os.path.getsize(dst) > 100_000_000):
+    with gzip.open(src,'rb') as f, open(dst,'wb') as o: shutil.copyfileobj(f,o)
+print('tokens ready', os.path.getsize(dst))"
+  colab upload -s "$SESSION" "$PLM/corpus/tokens_valid.bin"  "$VM/corpus/tokens_valid.bin"
+  colab upload -s "$SESSION" "$PLM/corpus/tokenizer.json"    "$VM/corpus/tokenizer.json"
 }
 
 case "${1:-start}" in
   start)
     _ensure_session
     _upload_payload
-    echo "[colab] 后台启动训练：steps=$STEPS layers=$LAYERS d=$DMODEL heads=$HEADS"
+    echo "[colab] 后台启动训练：steps=$STEPS block=$BLOCK batch=$BATCH layers=$LAYERS d=$DMODEL heads=$HEADS T³=on"
     EX launch "import subprocess
 cmd=['python','$VM/train/train.py','--steps','$STEPS','--device','cuda',
+     '--block','$BLOCK','--batch','$BATCH',
      '--layers','$LAYERS','--d-model','$DMODEL','--heads','$HEADS',
-     '--tokens','$VM/corpus/tokens_weighted.bin','--eval-every','500','--ckpt-every','500']
+     '--tokens','$VM/corpus/tokens_v2.bin','--val-tokens','$VM/corpus/tokens_valid.bin',
+     '--t3','--t3-eta','0.3',
+     '--eval-every','250','--ckpt-every','500']
 open('$VM/train.out','w').close()
 subprocess.Popen(cmd, cwd='$VM', stdout=open('$VM/train.out','w'),
                  stderr=subprocess.STDOUT)
 print('launched')"
     echo "[colab] 已启动。查看进度：$0 poll"
+    ;;
+
+  logs)
+    EX logs "import os;print(open('$VM/train.out').read()[-8000:] if os.path.exists('$VM/train.out') else 'no log yet')"
     ;;
 
   poll)
@@ -110,5 +126,5 @@ print(vs[-1] if vs else '')" | tail -1)
     echo "[colab] 会话已释放"
     ;;
 
-  *) echo "用法: $0 start [steps] [layers] [d_model] [heads] | poll|download|push|status|stop"; exit 1 ;;
+  *) echo "用法: $0 start [steps] [layers] [d_model] [heads] | poll|logs|download|push|status|stop"; exit 1 ;;
 esac

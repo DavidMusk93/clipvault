@@ -3,6 +3,7 @@
 #
 #   ./iterate.sh              # 增量导出 → 时间切分语料 → tokens → T³ 续训 → eval → bundle → 热加载
 #   ./iterate.sh --full       # 全量重建语料与时间戳索引，从头训
+#   （本地 MPS 只做小步迭代；大训练走 colab/colab_cli_train.sh，L4 上 ~38k tok/s）
 #
 # v5 变化（相对 v4）：
 #   - 数据源补 notebase 笔记/编辑历史 + PG agent 会话
@@ -30,14 +31,15 @@ echo "── 2/6 时间戳索引 + 时间切分合并"
 echo "── 3/6 检索索引（意图召回层）"
 "$PY" "$HERE/data/build_retrieval.py"
 
-echo "── 4/6 语料 → tokens（train-only 加权流）"
+echo "── 4/6 语料 → tokens（train 加权流 + 时间切分 valid）"
 "$PY" "$HERE/train/tokenizer.py" encode --corpus "$HERE/corpus/all_weighted.txt" --out "$HERE/corpus/tokens_v2.bin"
+"$PY" "$HERE/train/tokenizer.py" encode --corpus "$HERE/corpus/valid.txt" --out "$HERE/corpus/tokens_valid.bin"
 
 echo "── 5/6 续训（T³ + ctx1024 + bf16）"
 STEPS=$([ -n "$FULL" ] && echo 6000 || echo 2000)
 "$PY" "$HERE/train/train.py" --resume-latest --steps "$STEPS" \
   --block 1024 --batch 8 --layers 12 --d-model 768 --heads 12 \
-  --tokens "$HERE/corpus/tokens_v2.bin" --resize-pos --t3 --bf16
+  --tokens "$HERE/corpus/tokens_v2.bin" --val-tokens "$HERE/corpus/tokens_valid.bin" --resize-pos --t3 --bf16
 
 echo "── 6/6 eval + 导出 bundle（→ CLIPVAULT_HOME/models/personal-lm，cv-lm 自动热加载）"
 "$PY" "$HERE/eval/perplexity.py"

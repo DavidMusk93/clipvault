@@ -100,7 +100,9 @@ def main():
     ap.add_argument("--ckpt-every", type=int, default=250)
     ap.add_argument("--resume-latest", action="store_true")
     ap.add_argument("--max-steps", type=int, default=0, help="sanity run 上限")
-    ap.add_argument("--tokens", default=str(TOKENS_BIN), help="token 流文件（v2 加权用 tokens_weighted.bin）")
+    ap.add_argument("--tokens", default=str(TOKENS_BIN), help="token 流文件（v5 用 corpus/tokens_v2.bin）")
+    ap.add_argument("--val-tokens", default="",
+                    help="独立验证流（v5 时间切分：corpus/tokens_valid.bin）；缺省则取训练流尾部 1%%")
     ap.add_argument("--device", default="auto", help="auto|cuda|mps|cpu")
     ap.add_argument("--layers", type=int, default=8)
     ap.add_argument("--d-model", type=int, default=384)
@@ -125,8 +127,12 @@ def main():
         device = args.device
 
     data = np.memmap(args.tokens, dtype=np.uint16, mode="r")
-    n_val = max(1000, len(data) // 100)
-    val_data, train_data = data[-n_val:], data[:-n_val]
+    if args.val_tokens:
+        val_data = np.memmap(args.val_tokens, dtype=np.uint16, mode="r")
+        train_data = data
+    else:
+        n_val = max(1000, len(data) // 100)
+        val_data, train_data = data[-n_val:], data[:-n_val]
     print(f"[train] tokens: train={len(train_data):,} val={len(val_data):,} device={device}")
 
     tok_meta = json.loads(TOKENIZER_JSON.read_text())
