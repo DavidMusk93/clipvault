@@ -51,6 +51,30 @@ def main():
     ).fetchall():
         add_doc(lines, r[0])
 
+    # notebase 手写正文 + agent 会话提问（v5 新增）：排除时间切分 valid（防评测泄漏）
+    import hashlib
+    ts_map = {}
+    for tf in OUT.parent.glob("ts_*.jsonl"):
+        for line in tf.read_text(encoding="utf-8").splitlines():
+            try:
+                r = json.loads(line)
+            except Exception:
+                continue
+            if r.get("sha1"):
+                ts_map[r["sha1"]] = r.get("ts", 0)
+    cutoff = 1764547200.0  # 2026-12-01T00:00Z
+    for name in ("notes.txt", "sessions_prompts.txt"):
+        fp = OUT.parent / name
+        if not fp.exists():
+            continue
+        for doc in fp.read_text(encoding="utf-8").split("<|doc|>"):
+            doc = doc.strip()
+            if not doc:
+                continue
+            if ts_map.get(hashlib.sha1(doc.encode()).hexdigest(), 0) >= cutoff:
+                continue  # valid 文档不进检索（否则等于把答案提前塞给模型）
+            add_doc(lines, doc)
+
     # 用户批注
     for r in con.execute(
         """SELECT user_note FROM clipboard_items
@@ -59,24 +83,33 @@ def main():
         add_doc(lines, r[0])
     con.close()
 
-    # nmem（自己的精炼记忆）
-    if NMEM_CFG.exists():
-        key = json.loads(NMEM_CFG.read_text())["apiKey"]
-        import urllib.request
-        offset = 0
-        while True:
-            req = urllib.request.Request(
-                f"http://127.0.0.1:14242/memories?limit=100&offset={offset}&state=active",
-                headers={"Authorization": f"Bearer {key}"})
-            d = json.loads(urllib.request.urlopen(req, timeout=30).read())
-            batch = d.get("memories", [])
-            if not batch:
-                break
-            for m in batch:
-                add_doc(lines, (m.get("title") or "") + "\n" + (m.get("content") or ""))
-            offset += len(batch)
-            if len(batch) < 100:
-                break
+    # nmem（自己的精炼记忆）：直读本地 store 快照（HTTP /memories 已下线）
+    import sqlite3 as _sq
+    nmem_db = Path(__file__).resolve().parent.parent.parent / ".tmp" / "nmem_store_ro.sqlite3"
+    if nmem_db.exists():
+        nc = _sq.connect(f"file:{nmem_db}?mode=ro&immutable=1", uri=True)
+        tomb = {r[0] for r in nc.execute("SELECT edge_id FROM tombstones")}
+        for edge_id, cj in nc.execute(
+                "SELECT edge_id, canonical_json FROM canonical_objects WHERE object_type='Memory'"):
+            if edge_id in tomb:
+                continue
+            try:
+                m = json.loads(cj)
+            except Exception:
+                continue
+            add_doc(lines, (m.get("title") or "") + "\n" + (m.get("content") or ""))
+        nc.close()
+    else:
+        print(f"[retrieval] skip nmem（无快照 {nmem_db}）", file=sys.stderr)
+
+    # 行级去泄漏：valid 文档里的行绝不进检索索引（含同篇旧版本、repos 重复行）。
+    # 实测未去重时 valid 行有 30.5% 出现在索引里，会把 completion/semantic 分数抬高。
+    vp = OUT.parent / "valid.txt"
+    if vp.exists():
+        vlines = {l.strip() for l in vp.read_text(encoding="utf-8").splitlines() if l.strip()}
+        before = len(lines)
+        lines = {l for l in lines if l not in vlines}
+        print(json.dumps({"leak_dropped": before - len(lines)}, ensure_ascii=False))
 
     out_lines = sorted(lines)
     OUT.write_text("\n".join(out_lines), encoding="utf-8")

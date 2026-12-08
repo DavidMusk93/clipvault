@@ -1,0 +1,37 @@
+{
+ "engine": "local",
+ "built": "2026-12-08T14:36:38Z",
+ "completion": {
+  "cases": 60,
+  "exact_rate": 0.0167,
+  "match4_rate": 0.0833,
+  "lcp_mean": 0.0364,
+  "nonempty_rate": 0.95,
+  "p50_ms": 18.0,
+  "p90_ms": 127.0
+ },
+ "semantic": {
+  "cases": 60,
+  "hit_rate": 0.2,
+  "nonempty_rate": 0.6667,
+  "p50_ms": 42.0,
+  "p90_ms": 69.0
+ },
+ "correction": {
+  "cases": 60,
+  "exact_rate": 0.0,
+  "sim_mean": 0.0736,
+  "sim_gain_mean": -0.7839,
+  "nonempty_rate": 1.0,
+  "p50_ms": 1.0,
+  "p90_ms": 1.0
+ },
+ "style": {
+  "cases": 15,
+  "lcp_mean": 0.0,
+  "chars_mean": 11.7,
+  "nonempty_rate": 0.4667,
+  "p50_ms": 43.0,
+  "p90_ms": 52.0
+ }
+}

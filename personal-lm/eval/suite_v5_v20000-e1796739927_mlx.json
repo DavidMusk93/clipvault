@@ -1,0 +1,37 @@
+{
+ "engine": "mlx",
+ "built": "2026-12-08T14:36:01Z",
+ "completion": {
+  "cases": 60,
+  "exact_rate": 0.0167,
+  "match4_rate": 0.0667,
+  "lcp_mean": 0.0306,
+  "nonempty_rate": 0.9333,
+  "p50_ms": 15.0,
+  "p90_ms": 54.0
+ },
+ "semantic": {
+  "cases": 60,
+  "hit_rate": 0.2,
+  "nonempty_rate": 0.65,
+  "p50_ms": 12.0,
+  "p90_ms": 26.0
+ },
+ "correction": {
+  "cases": 60,
+  "exact_rate": 0.0,
+  "sim_mean": 0.0763,
+  "sim_gain_mean": -0.7811,
+  "nonempty_rate": 0.45,
+  "p50_ms": 5.0,
+  "p90_ms": 52.0
+ },
+ "style": {
+  "cases": 15,
+  "lcp_mean": 0.0,
+  "chars_mean": 9.1,
+  "nonempty_rate": 0.4667,
+  "p50_ms": 5.0,
+  "p90_ms": 24.0
+ }
+}

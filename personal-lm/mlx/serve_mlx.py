@@ -14,7 +14,7 @@ MLX 惰性图 + 单次 eval：没有逐 op 开销。
 
 语义与 cv-lm ghost 对齐：贪心、行尾即停（标点+\n 合体 token 先吐后停）、
 特殊 token 截停、首 token 置信度门控（CVLM_GHOST_MIN_CONF，默认 0.55）、
-生成中途低置信截断（token 概率 < 0.15 → 停在该 token 前，不输出半截胡话），
+生成中途低置信截断（token 概率 < CVLM_GHOST_MID_CONF（换模型后要重标定） → 停在该 token 前，不输出半截胡话），
 前缀 KV 复用（连续请求只 prefill 增量）。
 
 metrics：每请求追加 JSONL 到 Keepsake/logs/cv-lm-mlx.jsonl，/metrics 聚合。
@@ -42,6 +42,7 @@ sys.path.insert(0, str(HERE.parent / "train"))
 from tokenizer import BPETokenizer  # noqa: E402
 
 DEFAULT_BUNDLE = Path.home() / "Library/Application Support/Keepsake/models/personal-lm"
+MID_CONF = float(os.environ.get("CVLM_GHOST_MID_CONF", "0.15"))
 LOG_PATH = Path.home() / "Library/Application Support/Keepsake/logs/cv-lm-mlx.jsonl"
 
 
@@ -230,7 +231,7 @@ class Svc:
             # 中途门控：贪心也会在句中骑墙（概率骤降=模型不知道接什么），
             # 在吐出该 token 前截断 → 宁短勿错，不输出后半截胡话
             probs.append(p)
-            if p < 0.15:
+            if p < MID_CONF:
                 stop = "mid_conf"
                 break
             if top == 0:

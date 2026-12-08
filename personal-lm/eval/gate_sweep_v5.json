@@ -1,0 +1,79 @@
+{
+ "port": 8795,
+ "cases": 80,
+ "conf_p50": 0.51,
+ "sweep": [
+  {
+   "gate": 0.0,
+   "kept": 66,
+   "coverage": 0.825,
+   "exact": 0.0152,
+   "match4": 0.0606,
+   "lcp": 0.0286,
+   "chars": 10.6
+  },
+  {
+   "gate": 0.05,
+   "kept": 66,
+   "coverage": 0.825,
+   "exact": 0.0152,
+   "match4": 0.0606,
+   "lcp": 0.0286,
+   "chars": 10.6
+  },
+  {
+   "gate": 0.1,
+   "kept": 66,
+   "coverage": 0.825,
+   "exact": 0.0152,
+   "match4": 0.0606,
+   "lcp": 0.0286,
+   "chars": 10.6
+  },
+  {
+   "gate": 0.15,
+   "kept": 66,
+   "coverage": 0.825,
+   "exact": 0.0152,
+   "match4": 0.0606,
+   "lcp": 0.0286,
+   "chars": 10.6
+  },
+  {
+   "gate": 0.2,
+   "kept": 58,
+   "coverage": 0.725,
+   "exact": 0.0172,
+   "match4": 0.069,
+   "lcp": 0.0326,
+   "chars": 10.7
+  },
+  {
+   "gate": 0.3,
+   "kept": 49,
+   "coverage": 0.6125,
+   "exact": 0.0204,
+   "match4": 0.0816,
+   "lcp": 0.0385,
+   "chars": 11.3
+  },
+  {
+   "gate": 0.4,
+   "kept": 44,
+   "coverage": 0.55,
+   "exact": 0.0227,
+   "match4": 0.0909,
+   "lcp": 0.0423,
+   "chars": 11.9
+  },
+  {
+   "gate": 0.55,
+   "kept": 36,
+   "coverage": 0.45,
+   "exact": 0.0278,
+   "match4": 0.1111,
+   "lcp": 0.049,
+   "chars": 13.2
+  }
+ ]
+}
