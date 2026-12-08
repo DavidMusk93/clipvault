@@ -1,0 +1,346 @@
+{
+ "summary": {
+  "cases": 42,
+  "exact_rate": 0.2619,
+  "match4_rate": 0.2619,
+  "lcp_mean": 0.2779
+ },
+ "per_case": [
+  {
+   "prefix": "# index design for high cardinality column\n\n我是数据库开发人员。现在要为parquet 的高基数(high cardinality)列设计一个模糊的row-id 索引。\n\n# 场景\n\n- parquet append-only 写入\n- rg 一般长度限制1024*1024\n\n# 语义\n- 模糊的含义是不存储真正的数据，存储hash 或者其他计算。\n- row-id 是在row group 层面。从0开始\n",
+   "gold": "- 索引是独立的文件，不扩展parquet 的format。",
+   "completion": "- 索引是独立的文件，不扩展parquet 的format。\n",
+   "exact": true,
+   "match4": true,
+   "lcp": 1.0
+  },
+  {
+   "prefix": "# frontier 全量物化表首次启动\n\nhttps://tiview.bytedance.net/data-dev/data-dev/job-manage/30465\n- gateway mr ci is not passed, use mr_lint refactor mr description then fix mr.\n- frontier cluster is a heavy load",
+   "gold": "system. change parallelism to 1. this config should bind to ",
+   "completion": " ",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.0
+  },
+  {
+   "prefix": "# uri bfi 效能验收\n\n- tlb north6 cluster now both r/w tms are upgrade to high version:1.1.0.8194\n- all uri bfi index are written & ssd cache is enabled\n- here we wanna evaluate the outcome of domain+uri query:\n",
+   "gold": "1. use gateway_ops `tcesh --pod fed-dp-8a72620bea-55b7db54c7",
+   "completion": "  • span_start = {}\n",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.0
+  },
+  {
+   "prefix": "# doubao 升级 26/12/04,05\n\n- mirror upgrade is fixed, use se ver:1.1.0.8183\n- restart upgrade all doubao jobs.\n\n---\n2026-12-04 14:20\n\n- cube is a absolutely new job, it does not need upgrade. ignore it, just stop old cube, start new.\n",
+   "gold": "- stop cube,after all jobs migrate to velox_stream, start it",
+   "completion": "- ",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.02
+  },
+  {
+   "prefix": "# oterm 移动端交互改进 26/11/06\n\n- in phone browser, the top-left keyboard botton could not perceive the status of keyboard. which cause user may hit several times to trigger keybaord. this is really a bad experience, fix&push it. apply to local,/oterm-{sg,cn}\n",
+   "gold": "- shell mode default is block mode, but block mode is really",
+   "completion": "- 服务发现，sort outside wiring it. this is about top 中if ",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.02
+  },
+  {
+   "prefix": "# nmem-view 交互改进 26/12/06\n\n- while reading memory, there is a reading pr",
+   "gold": "ogress bar in the header, after quit memory, the bar still t",
+   "completion": "actice: ",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.0
+  },
+  {
+   "prefix": "# ssd cache 支持 26/12/04\n\n- ssh cache issue is fixed, ver:1.1.0.8183\n- upgrade tlb north6 write tm, use tiview_ops, find lastest upgrade manifest. set version & ssd cache environment variables to 200g.\n",
+   "gold": "- use metric_ops check job:https://tiview.bytedance.net/data",
+   "completion": "- ",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.018
+  },
+  {
+   "prefix": "# nmem backup\n\nnmem memories backup zip to ostore looks waste!! it should be incremental way.\n\n---\n2026-12-05 21:08\n\n- check nmem backup status\n- give ostore an functionality advice as prompts.\n\n---\n2026-12-05 22:11\n",
+   "gold": "- ostore repository apply all prompts, its instance updated.",
+   "completion": "- continue ostore name of all ostore use 可以batch api 备份\n",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.019
+  },
+  {
+   "prefix": "# tcesh,sdpsh 保活问题\n\n- both tcesh,sdpsh liveness is too short, at least 6h, if used then the ttl should be auto renew.\n",
+   "gold": "- develop directory: ssh d2 ->~/Documents/flowkit/src/{tcesh",
+   "completion": "- 系统registry 地址: https://web/shell/api/v1/pods/）, 其他 container 直接报错。",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.018
+  },
+  {
+   "prefix": "# s-ui boost\n\n- s-ui exist service looks slow! make them 10x fast!!\n",
+   "gold": "- update s-ui?",
+   "completion": "---\n",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.083
+  },
+  {
+   "prefix": "# xstream hang!!\n\n- xstream is down, this is a critical online bad event!\n",
+   "gold": "- figure out why, then make this service robust & fast!",
+   "completion": "- in one X content accounts ",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.022
+  },
+  {
+   "prefix": "# gw-pulse 控制实战 26/12/04\n\ntarget: upgrade tlb-north6 cluster reader-tms version to 1.1.0.8194\n\n- use tiview_ops find latest tlb-north6 reader upgrade ticket, create new, change version.\n- tlb table me",
+   "gold": "tadata:https://tiview.bytedance.net/metadata-manage/data-set",
+   "completion": "",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.0
+  },
+  {
+   "prefix": "# pb 流量透明转发\n\n- lark 群`孙悦隽, 郭凌峰, 梁艺坤, 孙明强等9人` 有转发作业的需求。\n- 最终目标是source 是pb，sink 也是pb。\n- 需要结合stream_engine 代码，pb 透明转发是否可用。\n- 任务的输入算子是http,输出是bmq\n- bmq 需要用户提供正式topic 并授权。\n- 使用tiview_ops 在doubao 目录新建任务。\n- 任务的resource group 与doubao 作业保持一致，并发为1.\n",
+   "gold": "- 参考算子实现，配置option。生成sql，必要部分补充注释，过sql-lint",
+   "completion": "",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.0
+  },
+  {
+   "prefix": "# gw-pulse 迭代 26/12/04\n\n- 将gw-pulse 的开发迁移到layerfs:https://github.com/Ephemeral-AI-Lab/layerfs\n- 整理为技能并提交。rust 项目开发过程中垃圾实在太多！！\n- gw-pulse ci 也要限定pg 测试大小<1g\n\n---\n2026-12-04 11:28\n\nkeep doing, let's mark the gw-pulse production ready!\n",
+   "gold": "looks like you could decide to contunue by youself, all thin",
+   "completion": "- fe 增加bad in in 所有",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.0
+  },
+  {
+   "prefix": "# lvs 机器预算\n\nlvs 当前在sg-tt 有服务，但用了tlb 的机器。\n现在评估sg-tt,usttp,euttp 的汲取需求。\n\n- lark 群`tide&直播实时数仓` 可以获取充足的上下文，以及用的机器需求文档。\n- 这是27年各机型可选套餐：https://bytedance.larkoffice.com/sheets/Z9CCsifS7hsmWZtHJRVcwsyLnhe?sheet=60JIJV，来自群`2026 tide 预算`\n",
+   "gold": "- tiview 3个区域列表：",
+   "completion": "- 已补装内部 提交推送并",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.071
+  },
+  {
+   "prefix": "# lvs 机器预算\n\nlvs 当前在sg-tt 有服务，但用了tlb 的机器。\n现在评估sg-tt,usttp,euttp 的汲取需求。\n\n- lark 群`tide&直播实时数仓` 可以获取充足的上下文，以及用的机器需求文档。\n- 这是27年各机型可选套餐：https://bytedance.larkoffice.com/sheets/Z9CCsifS7hsmWZtHJRVcwsyLnhe?sheet=60JIJV，来自群`2026 tide 预算`\n",
+   "gold": "- tiview 3个区域列表：",
+   "completion": "- 已补装内部 提交推送并",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.071
+  },
+  {
+   "prefix": "# parquet writer core 26/11/30\n\n- 先把flowkit 所有改动，分类提交并推送。push 前先rebase。\n- 然后继续根据parquet writer core 的问题，版本8124 也会core。session id 为6b0404871ca7689169ffc843\n- 使用cf 框架remote 复现问题，提交修复mr。\n- 然后生成汇报&记录nmem。\n",
+   "gold": "- 注意使用cpp_lint,mr_lint,nmem_lint 等工具。",
+   "completion": "---\n",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.029
+  },
+  {
+   "prefix": "# oterm 用户体验改进 26/12/01\n\n- tmux server 与oterm 绑定在一起，升级oterm 可能导致tmux session 丢失。这是设计问题，应该隔离。任何升级都不应该影响已有的session。\n- tmux session 配置不统一，应该是项目级别。比如可滑动、配色问题等\n- 手机端交互依然是极大的问题。频繁重新绘制整个界面。说明画布无限大？我觉得需要探索sota 实现。可以参考typeset\n",
+   "gold": "- oterm 是否记住浏览器状态，避免手机、电脑切换，频繁重新绘制。",
+   "completion": "---\n",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.03
+  },
+  {
+   "prefix": "# oterm 网络架构设计\n\noterm sg&cn 通过mac-home ssh 转发端口，然后绑定cloudflare tunnel. 这种方式延迟非常高。\n\n现在我们要更新网络架构。\n\n- sg_d oterm 不做任何绑定。\n- d2 把sg_d oterm 的端口，转发到自己的tailscale 端口。\n- d2 把自己的oterm 端口，转发到tailscale 端口。\n- 然后在cc 上分别绑定/oterm-sg & /oterm-cn\n",
+   "gold": "- 清理mac-home 的tunnel，架构更新记录到nmem。",
+   "completion": "- ",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.032
+  },
+  {
+   "prefix": "# nmem-edge 独立\n\n- 將nmem-lint,nmem-edge 升级为独立的github 个人项目\n- 项目引用变成submodule，之后的修改及时提交并推送\n- 注意这两个项目都不应该出现个人信息。比如nmem-edge 中的tailscale配置，改成配置文件或者环境变量。\n",
+   "gold": "接下来是ui 展示：",
+   "completion": "- 当前的ci 配置还是有由。\n",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.0
+  },
+  {
+   "prefix": "# lvs 写入优化 26/11/26-29\n\n- zstd 压缩体积降低50%，但解码增加75%\n\n---\n\n2026-11-26 14:08\n\n- json docoder 优化思路是什么？\n- 为什么cf 的编译问题没有搞定？不是什么难事。及时修补cf 编译问题并推送。\n- 从第一性原理去思考问题：\n\n  1. lvs 输入json keys 是否保证顺序，有序意味着可以引入key解码顺序状态。\n",
+   "gold": "1. simdjson 有on-demand 的模式对于仅提取几列有些价值。",
+   "completion": "  2. ",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.0
+  },
+  {
+   "prefix": "# doubao 迁移 26/11/26-27\n\n- 看来卡在relax_stream 模式呀，这个模式先不用在意。切换到stream_v2 版本。\n\n---\n2026-11-26 14:59\n\n- 参考消费配置：https://tiview.bytedance.net/data-dev/data-dev/job-manage/30282\n- 你也结合stream_engine & fringedb 代码理解相关配置的含义及其价值。\n",
+   "gold": "- 完全不会用工具呀！！读取AGENTS.md",
+   "completion": "- 清理cube 可见行问题是否符合预期。\n",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.045
+  },
+  {
+   "prefix": "# oterm easy use 26/11/29\n\n我希望在sg_d,d2 上都部署oterm。\n但二者无法使用cloudflare tunnel.\n\n是否可以通过本机的端口转发访问服务，挂在`隧道站` 上保活？\n- 本机转发sg_d,d2 上的oterm 端口\n",
+   "gold": "- 通过xyz69.top/oterm/sg ->sg_d",
+   "completion": "- ",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.037
+  },
+  {
+   "prefix": "# ostore 安全&优化 26/11/29\n\n- ostore metrics client 请求有很多报错，判断是什么问题。是否需要优化或者修复。\n- ostore 删除操作需要确认，现在删除看起来太轻松了。我感受到一些危险。\n",
+   "gold": "我的目标是增加删除确认。不是增加删除ttl。",
+   "completion": "- ",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.0
+  },
+  {
+   "prefix": "# xstream 播放优化 26/11/28,29\n\n- 当前机器，现在可以直接通过ssh 访问cc2,racknerd. 意味着所有操作都可以立刻完成。\n- 将ostore 不重要的信息取消同步到cc2,racknerd,并清理cc2,racknerd 机器上的垃圾数据。omesh 的存储资源扩展。\n- 依次修复cc,cc2,racknerd xstream 相关的问题。\n\n---\n2026-11-28 21:51\n",
+   "gold": "- 你在cc.guohuasun.com 测试播放效果，测试开始播放、任意滑动效果。",
+   "completion": "- xstream 现在显式配置了。https://github.com/DavidMusk93/ostore/blob/main/deploy/clipvault-backup.md\n",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.025
+  },
+  {
+   "prefix": "# xstream 播放优化 26/11/26,27\n\n- tg 推送有点问题，更新漏掉。是否缺少了event queue & 失败重试机制？\n- 检查推送架构设计是否合理。\n\n---\n2026-11-26 20:33\n\ntorrent 播放有提升，但存在性能或者设计回归问题。\n- 播放卡顿，持续加载，没有交互信息提示\n- 视频cache 展示不合理,播放始终提示cache 0。且没有与视频进度条设计融合，用户不知道缓存到哪里了。\n",
+   "gold": "- 快速滑动，预览较差。下载是否及时切换offset?",
+   "completion": "---\n",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.038
+  },
+  {
+   "prefix": "# clipvault &语言模型\n\n我在clipvault 中记录了大量的文字，截图、笔记、对话。\n\n- 我现在希望为clipvault 增加两个大功能：打字自动补全&生成个人风格的文字或者技术方案。\n- 这个实现路径是什么呢？小的模型。\n- 我希望训练自己独有的小模型，输入是clipvault 所有文字、nmem 所有的历史。\n- 而且这个模型可以不断迭代，因为我的内容也在不断丰富。\n- 从github 或科技博客中寻找优秀轻量级模型的训练方法、加载方式。这是一个专用模型，应该不会很大。\n",
+   "gold": "- 梳理清楚训练框架、应用框架，以ascii graph 的形式整理到nmem。",
+   "completion": "- 梳理清楚训练框架、应用框架，以ascii graph 的形式整理到nmem。\n",
+   "exact": true,
+   "match4": true,
+   "lcp": 1.0
+  },
+  {
+   "prefix": "# oterm 开发\n\n- 我希望通过web 访问本机的terminal\n- 通过xyz69.top/oterm 访问，otp 认证\n- otp 认证保活5分钟，之后需要重新认证，但terminal 内容不受影响。otp 绑定局限在server端。\n- web 的用户体验很难，尤其是terminal 操作。\n- 需要state of the art 的内容协议、交互方式、cache、保活等。从github 或者技术博客中充分调研。\n",
+   "gold": "- rust 实现，项目名称oterm: online terminal，提交到我的github。",
+   "completion": "- ",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.022
+  },
+  {
+   "prefix": "# lvs 查询定位 26/11/24\n\n- 从lark 群`tide&直播实时数仓` 获取最新查询超时的上下文。\n- 根据查询发起时间和查询范围，构造新的查询。room_id 也要探测一个合适的，目标总条数与用户异常查询对齐。\n- 使用gateway_ops `sdpsh fed-dp-209d5cca0d-79df567d96-jv9lk` 发起sql 查询。sgtt 区域，jet 网关，vdc=my\n",
+   "gold": "- 去机器上分析查询metrics，分析明细查询失败的原因。",
+   "completion": "- 查询查询超时配置。\n",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.034
+  },
+  {
+   "prefix": "# cdn 入库小时抖动分析\n\n- 这是cdn kafka 消费和tm 进程状态监控大盘  https://grafana.byted.org/d/0KNAOkxVzx/tide-woker-status-viewer?orgId=1&refresh=1m&from=now-12h&to=now \n - 每个小时集群的负载都会剧烈抖动。 \n - 这是其中的一个topic 流量信息： https:/",
+   "gold": "/grafana.byted.org/d/vEE7GNQmk/data-inf-kafka-user-consumer_",
+   "completion": "data-dev/disk-11\n",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.0
+  },
+  {
+   "prefix": "# lvs 26/11/23\n\n- 尽快推送升级、报告、经验归档nmem。\n- 没必要卡这么久！！\n- sdpsh 如何优雅使用可以及时反馈applet & 相关README，不要每次都犯错误。\n\n---\n2026-11-23 16:25\n\n这个升级真的是蠢到顶了！！\n- 单集群、单任务，能搞这么复杂\n- 至今没有收敛，如何快速迭代、快速交付？？违背目标！！\n- 从第一性原理恢复这个任务，不要再问我了，随便搞，面向目标！！\n",
+   "gold": "lvs 这个场景的入库还可以继续优化。",
+   "completion": "---\n",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.0
+  },
+  {
+   "prefix": "# doubao 集群迁移&cf 演练自修复\n\n# 上下文\ndoubao 集群的所有流任务要迁移到velox_stream。\n\n- 参考lark 文档：https://bytedance.my.larkoffice.com/docx/YXycd3kDOoqgUExfF95md7XWyUg 使用larkcli 去理解\n- doubao 集群任务列表：\n    - https://tiview.bytedance.net/data-dev/data-dev/job-manage/29853\n",
+   "gold": "- 还有doubao 目录中的其他任务。暂时不包含metrics。",
+   "completion": "- 使用tiview_ops 完成操作，绑定。\n",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.032
+  },
+  {
+   "prefix": "# gw-pulse ai friendly api\n\n- gw-pulse 现在fwd 消息，还会丢数据吗？\n- 评估pg 是否健康？如何基于metrics 持续优化？\n- 节点级别流量探测是否能发现异常节点？如果发现异常节点，是否可以主动action？\n- 网关版本现在已经升级，配置可以快速同步。现在控制模块是否达到了上限标准？\n- ui 展示还是缺乏信息，比如节点屏蔽，什么时间处理、原因是什么？\n",
+   "gold": "- gw-pulse 最终要提供ai friendly api:",
+   "completion": "- gw-pulse 最终要提供ai friendly api:\n",
+   "exact": true,
+   "match4": true,
+   "lcp": 1.0
+  },
+  {
+   "prefix": "# cf 迭代 26/11/20\n\n- cf 当前完全做不到快速开发、测试。\n- 代码更新后，好多东西对比上，ci 挂，agent 也抱怨问题。\n- cf 还没找到自己的第一性原理对不对？\n- feedback 还有很多。\n- 什么时候才能真的加速开发、测试？缩短ci 流程？\n\n---\n2026-11-21 15:08\n\n- 在其他环境，很多agent 反馈cf 很难用，都有文档记录。\n- docker 拉取镜像慢、新增测试case 容易报错。\n",
+   "gold": "- 本机ci runner，空间占据非常夸张。",
+   "completion": "- 本机ci runner，空间占据非常夸张。\n",
+   "exact": true,
+   "match4": true,
+   "lcp": 1.0
+  },
+  {
+   "prefix": "# clipvault 访问优化\n\nxyz69.top/clipvault cloudflare tunnel 很不稳定，分析根因。如果优化，可以从记忆中获取上下文。\n\n---\n",
+   "gold": "- 能做的优化都尽可能去做，把优化经验以ascii graph的形式整理到nmem。注意使用flowkit:nmem-l",
+   "completion": "2026-11-21 22:18\n",
+   "exact": false,
+   "match4": false,
+   "lcp": 0.0
+  },
+  {
+   "prefix": "# lvs 26/11/21\n\n- 搞清楚lvs 集群的目标是什么？\n- 检查direct io,block ttl 功能是否ready？\n- stream_engine b:lvs 要把velox pin 在最新分支。\n- ci 测试、覆盖率过了就可以合并了，cpu guard 问题太多了，暂时不用关注。\n- 一切稳定后，scm 发布lvs版本，tiview 升级lvs 集群写入tm 版本。\n",
+   "gold": "- 经验及时沉淀到文档、applet,nmem.",
+   "completion": "- 经验及时沉淀到文档、applet,nmem.\n",
+   "exact": true,
+   "match4": true,
+   "lcp": 1.0
+  },
+  {
+   "prefix": "# tlb ops 复盘 26/11/21\n\n- 9个任务升级持续了24个小时。很长啦！！\n- 这3个集群，问题确实多，排查用了特别多的时间。\n- 从快速升级、保障流畅的视角来看，整个升级流程，我们可以沉淀哪些可复用、有利于加速、稳定性的经验、教训？\n",
+   "gold": "- flowkit 相关rust applet 是否可以得到进化？",
+   "completion": "- flowkit 相关rust applet 是否可以得到进化？\n",
+   "exact": true,
+   "match4": true,
+   "lcp": 1.0
+  },
+  {
+   "prefix": "# gw-pulse 服务对齐 26/11/20\n\ngw-pulse 服务没有对齐\n- 线上v23,v41 部署着服务\n- 没有更新到最新版本，每次重启都要同步海量的db，这是愚蠢的，仅同步重要的配置信息。其他历史仅依赖心跳服务或者fwd 构建。\n- 对齐版本。\n\n---\n2026-11-20 22:11\n",
+   "gold": "- blaze 为什么失败？",
+   "completion": "- blaze 为什么失败？\n",
+   "exact": true,
+   "match4": true,
+   "lcp": 1.0
+  },
+  {
+   "prefix": "# cdn 升级写入 26/11/19\n\n- 确认cdn 内存泄漏修复，都进了主分支。stream_engine b:velox_stream\n- scm 发布分支\n- tiview 基于最新的cdn 集群版本配置，修改版本号\n- 升级cdn2 集群。单批次10%\n- 升级过程中，使用tm_ops 登录机器，查看tm 日志是否有异常。\n- 使用tide metrics 分析任务：https://tiview.bytedance.net/data-dev/data-dev/job-manage/10181 输入、输出流量是否正常。\n",
+   "gold": "- 升级完成后，使用tm_ops perf 分析，当前版本是否存在内存泄漏问题。",
+   "completion": "- 升级完成后，使用tm_ops perf 分析，当前版本是否存在内存泄漏问题。\n",
+   "exact": true,
+   "match4": true,
+   "lcp": 1.0
+  },
+  {
+   "prefix": "# lvs 26/11/18\n\n- fringedb & stream_engine 的ci 系统卡住了当前的快速交付，不符合预期。\n- fringedb 基于分支velox_stream 新建lvs 分支。并把相关的mr 改动提交到lvs，https://code.byted.org/tide/fringedb/merge_requests 关闭相关mr。\n- stream_engine 基于velox_stream 新建lvs 分支。fringedb版本pin 到lvs 不需要加commit id。\n",
+   "gold": "- 我们要快速交付！！这是ai 时代的开发精神。把这个价值观写到nmem。",
+   "completion": "- 我们要快速交付！！这是ai 时代的开发精神。把这个价值观写到nmem。\n",
+   "exact": true,
+   "match4": true,
+   "lcp": 1.0
+  },
+  {
+   "prefix": "# clipvault 26/11/17\n\n- clipvault 剪切板总会出现`Other` txt,应该不是我的操作。分析这是怎么产生的，如何避免。是否为代码bug\n\n---\n2026-11-17 23:15\n\n- 笔记功能除了界面编辑外。现在应该增加api 操作：agent friendly api.\n- 后面会把笔记的功能开发给agent。\n- 笔记提供编辑、链接、bm25 检索、tag 检索。目标是向通用记忆层演进、以及用户&agent 共同编辑。\n",
+   "gold": "- 帮我评估当前框架，缺少哪些基础设施以及设计问题。",
+   "completion": "- 帮我评估当前框架，缺少哪些基础设施以及设计问题。\n",
+   "exact": true,
+   "match4": true,
+   "lcp": 1.0
+  },
+  {
+   "prefix": "# b+tree impl.\n\n- 学习的价值观有问题，只是为了作出demo。核心实现其实没那么难，我们应该做一个通用的lib，不是一个玩具。production ready！！把这个理念写入AGENTS.md，recallfs 的价值就是探索、沉淀可复用的知识\n- kv 的类型应该泛化，通用才有价值。\n- bpt_tree_* 这个前缀很难看。业内实践一般是用btree表达b+tree，你可以给出一个更加优雅的前缀。\n",
+   "gold": "- 我希望把这个项目用在生产环境。接口要清晰易于理解。",
+   "completion": "- 我希望把这个项目用在生产环境。接口要清晰易于理解。\n",
+   "exact": true,
+   "match4": true,
+   "lcp": 1.0
+  }
+ ]
+}
