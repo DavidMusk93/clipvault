@@ -1,0 +1,142 @@
+{
+ "positives": 51,
+ "negatives": 100,
+ "recall_exact": 0.1961,
+ "false_edit_rate": 0.0,
+ "hits_by_source": {
+  "spell": 9,
+  "pinyin": 1
+ },
+ "misses": [
+  {
+   "bad": "遗漏",
+   "good": "问题？？",
+   "sugg": ""
+  },
+  {
+   "bad": "ao",
+   "good": "dd",
+   "sugg": ""
+  },
+  {
+   "bad": "shi",
+   "good": "查询",
+   "sugg": "是"
+  },
+  {
+   "bad": "you",
+   "good": "有问题及时",
+   "sugg": ""
+  },
+  {
+   "bad": "ci",
+   "good": "词？？",
+   "sugg": "次"
+  },
+  {
+   "bad": "liu",
+   "good": "流程结果。",
+   "sugg": "留"
+  },
+  {
+   "bad": "zai",
+   "good": "在哪里。",
+   "sugg": "在"
+  },
+  {
+   "bad": "吓",
+   "good": "xia",
+   "sugg": ""
+  },
+  {
+   "bad": "liu",
+   "good": "流量",
+   "sugg": "留"
+  },
+  {
+   "bad": "都",
+   "good": "主要",
+   "sugg": ""
+  },
+  {
+   "bad": "zhi",
+   "good": "bug。",
+   "sugg": "zti"
+  },
+  {
+   "bad": "验证上面",
+   "good": "任务",
+   "sugg": ""
+  },
+  {
+   "bad": "个",
+   "good": "xie",
+   "sugg": ""
+  },
+  {
+   "bad": "xie",
+   "good": "些",
+   "sugg": "写"
+  },
+  {
+   "bad": "ju",
+   "good": "ba",
+   "sugg": "据"
+  }
+ ],
+ "false_positives": [],
+ "gate": {
+  "margin": 0.05,
+  "accepted": 8,
+  "rejected": 2,
+  "accepted_hits": 8,
+  "accepted_fp": 0,
+  "rejected_hits": 2
+ },
+ "nll_gain": {
+  "mean": 0.501,
+  "positive_share": 0.7255,
+  "examples": [
+   {
+    "bad": "xie",
+    "good": "些",
+    "gain": 6.307
+   },
+   {
+    "bad": "验证上面",
+    "good": "任务",
+    "gain": 3.777
+   },
+   {
+    "bad": "xia",
+    "good": "瞎",
+    "gain": 2.421
+   },
+   {
+    "bad": "zao",
+    "good": "造了轮子",
+    "gain": 2.24
+   },
+   {
+    "bad": "duan",
+    "good": "段平均",
+    "gain": 1.984
+   },
+   {
+    "bad": "总",
+    "good": "重",
+    "gain": 1.903
+   },
+   {
+    "bad": "jiu",
+    "good": "旧版本",
+    "gain": 1.862
+   },
+   {
+    "bad": "ci",
+    "good": "词？？",
+    "gain": 1.838
+   }
+  ]
+ }
+}

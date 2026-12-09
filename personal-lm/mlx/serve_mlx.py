@@ -178,6 +178,60 @@ class Svc:
             raise val
         return val
 
+    def score(self, texts: list[str]):
+        """return [{"nll": 平均每 token 负对数似然, "tokens": n}]；空文本 → nll=null。"""
+        if not self._ready.wait(timeout=60):
+            raise RuntimeError(f"model load failed: {self._load_err}")
+        ch = queue.Queue()
+        self._q.put((self._score_impl, (texts,), ch))
+        kind, val = ch.get()
+        if kind == "err":
+            raise val
+        return val
+
+    def fill(self, prefix: str, k: int = 8):
+        """prefix 之后 top-k 候选 token（含概率），供纠错候选生成。"""
+        if not self._ready.wait(timeout=60):
+            raise RuntimeError(f"model load failed: {self._load_err}")
+        ch = queue.Queue()
+        self._q.put((self._fill_impl, (prefix, k), ch))
+        kind, val = ch.get()
+        if kind == "err":
+            raise val
+        return val
+
+    def _fill_impl(self, prefix, k):
+        ids = self.tok.encode(prefix)[-self.block_size:]
+        if not ids:
+            return []
+        logits = self.model(mx.array([ids]), 0, self.new_caches())[0, -1].astype(mx.float32)
+        probs = mx.softmax(logits)
+        order = mx.argsort(-logits)[: max(1, min(k, 32))]
+        out = []
+        for tid in order.tolist():
+            piece = self.tok.decode([int(tid)])
+            if piece and piece.strip():
+                out.append({"tok": piece, "p": round(float(probs[int(tid)]), 4)})
+        return out
+
+    def _score_impl(self, texts):
+        out = []
+        for text in texts:
+            ids = self.tok.encode(text)
+            if len(ids) < 2:
+                out.append({"nll": None, "tokens": 0})
+                continue
+            ids = ids[-(self.block_size):]
+            arr = mx.array([ids[:-1]])
+            logits = self.model(arr, 0, self.new_caches())   # (1, T, V)
+            lv = logits[0].astype(mx.float32)                # (T, V)
+            logp = lv - mx.logsumexp(lv, axis=-1, keepdims=True)
+            tgt = mx.array(ids[1:])
+            picked = mx.take_along_axis(logp, tgt[:, None], axis=-1).squeeze(-1)
+            nll = float(-picked.mean())
+            out.append({"nll": round(nll, 4), "tokens": len(ids) - 1})
+        return out
+
     def _q_sync(self, fn):
         ch = queue.Queue()
         self._q.put((fn, (), ch))
@@ -310,10 +364,29 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"error": "not found"})
 
     def do_POST(self):
+        n = int(self.headers.get("content-length") or 0)
+        if self.path.startswith("/fill"):
+            v = json.loads(self.rfile.read(n) or b"{}")
+            prefix = v.get("prefix") or ""
+            if not prefix:
+                self._send(400, {"error": "prefix required"})
+                return
+            self._send(200, {"prefix": prefix, "cands": Handler.svc.fill(prefix, int(v.get("k") or 8))})
+            return
+        if self.path.startswith("/score"):
+            v = json.loads(self.rfile.read(n) or b"{}")
+            texts = v.get("texts")
+            if isinstance(v.get("text"), str):
+                texts = [v["text"]]
+            if not isinstance(texts, list) or not texts:
+                self._send(400, {"error": "texts[] required"})
+                return
+            texts = [str(t) for t in texts[:64]]
+            self._send(200, {"scores": Handler.svc.score(texts)})
+            return
         if not self.path.startswith("/complete"):
             self._send(404, {"error": "not found"})
             return
-        n = int(self.headers.get("content-length") or 0)
         v = json.loads(self.rfile.read(n) or b"{}")
         prefix = v.get("prefix") or v.get("prompt") or ""
         if not prefix.strip():
