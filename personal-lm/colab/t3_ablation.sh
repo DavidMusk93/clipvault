@@ -34,8 +34,22 @@ print('dirs ok')" 2
     colab upload -s "$SESSION" "$PLM/train/tokenizer.py" "$VM/train/tokenizer.py" >/dev/null
     colab upload -s "$SESSION" "$PLM/train/train.py"     "$VM/train/train.py" >/dev/null
     colab upload -s "$SESSION" "$PLM/corpus/tokenizer.json" "$VM/corpus/tokenizer.json" >/dev/null
+    echo "[t3] 准备 tokens（gzip + 16MB 分片；直传大会 500）"
     gzip -9 -c "$PLM/corpus/tokens_v2.bin" > /tmp/t3-tokens.bin.gz
-    colab upload -s "$SESSION" /tmp/t3-tokens.bin.gz "$VM/corpus/tokens_v2.bin.gz" >/dev/null
+    rm -f /tmp/t3part_a*; split -b 16m -d -a 2 /tmp/t3-tokens.bin.gz /tmp/t3part_a
+    for part in /tmp/t3part_a*; do
+      name="$(basename "$part")"
+      for try in 1 2 3; do
+        if colab upload -s "$SESSION" "$part" "$VM/corpus/$name" >/dev/null 2>&1; then break; fi
+        echo "[t3] upload $name retry $try"; sleep 3
+      done
+    done
+    EX cat "import glob
+parts=sorted(glob.glob('$VM/corpus/t3part_a*'))
+out='$VM/corpus/tokens_v2.bin.gz'
+with open(out,'wb') as o:
+    for p in parts: o.write(open(p,'rb').read())
+print('joined', len(parts), 'parts ->', __import__('os').path.getsize(out))" 3
     colab upload -s "$SESSION" "$PLM/corpus/tokens_valid.bin" "$VM/corpus/tokens_valid.bin" >/dev/null
     EX gunzip "import gzip,os,shutil
 src='$VM/corpus/tokens_v2.bin.gz'; dst='$VM/corpus/tokens_v2.bin'
