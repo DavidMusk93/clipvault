@@ -201,12 +201,16 @@ def main():
     model.train()
     logf = LOG.open("a")
     for step in range(step0, total_steps):
-        # cosine + warmup
+        # cosine + warmup —— 一律相对 step0（续训时从 lr 起点重新退火，
+        # 否则会按"绝对步数"落到余弦尾部，实际 lr 只有目标值的 1/3，
+        # 训练等于空转；2026-12-09 实测踩过）
+        done = step - step0
+        total_new = max(1, total_steps - step0)
         lr = args.lr
-        if step < args.warmup:
-            lr = args.lr * (step + 1) / args.warmup
+        if done < args.warmup:
+            lr = args.lr * (done + 1) / args.warmup
         else:
-            p = (step - args.warmup) / max(1, total_steps - args.warmup)
+            p = (done - args.warmup) / max(1, total_new - args.warmup)
             lr = args.lr * (0.05 + 0.95 * 0.5 * (1 + math.cos(math.pi * min(p, 1.0))))
         for g in opt.param_groups:
             g["lr"] = lr
