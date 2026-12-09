@@ -105,6 +105,12 @@ class GPT(nn.Module):
 class Svc:
     def __init__(self, bundle: Path, fp16: bool):
         self._bundle = bundle
+        # 版本真源 = bundle/manifest.json（此前硬编码 v20000，换模型后状态条会说谎）
+        try:
+            import json as _json
+            self.bundle_version = _json.loads((bundle / "manifest.json").read_text())["version"]
+        except Exception:
+            self.bundle_version = "unknown"
         self.stats = {"req": 0, "empty": 0, "tokens": 0}
         # MLX 的 stream/device 上下文是 thread-local：加载与全部计算固定在同一
         # worker 线程，handler 线程只投递任务（天然串行化，不互踩 KV cache）
@@ -316,7 +322,7 @@ class Handler(BaseHTTPRequestHandler):
         mt = int(v.get("max_tokens") or 16)
         text, rec = Handler.svc.complete(prefix, max(1, min(mt, 60)), Handler.min_conf)
         self._send(200, {"completion": text, "source": "lm-mlx",
-                         "version": f"mlx-v20000-fp{16 if Handler.svc.fp16 else 32}",
+                         "version": f"{Handler.svc.bundle_version}-fp{16 if Handler.svc.fp16 else 32}",
                          "meta": rec})
 
 
