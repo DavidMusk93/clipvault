@@ -28,6 +28,8 @@ def main() -> None:
     ap.add_argument("--db", default=str(DEFAULT_DB))
     ap.add_argument("--json", default="")
     ap.add_argument("--limit", type=int, default=0, help="只查前 N 篇（0=全部）")
+    ap.add_argument("--quiet", action="store_true", help="只在一行里输出汇总")
+    ap.add_argument("--fail-on-bad", action="store_true", help="有坏 update/加载失败时退出码 1")
     args = ap.parse_args()
 
     import loro
@@ -71,8 +73,11 @@ def main() -> None:
             report["ok"] += 1
     con.close()
 
-    print(json.dumps({k: (v if not isinstance(v, list) else len(v)) for k, v in report.items()},
-                     ensure_ascii=False, indent=1))
+    summary = {k: (v if not isinstance(v, list) else len(v)) for k, v in report.items()}
+    if args.quiet:
+        print(json.dumps(summary, ensure_ascii=False))
+    else:
+        print(json.dumps(summary, ensure_ascii=False, indent=1))
     for item in report["bad_update"]:
         print(f"  BAD {item['id']} {item['title']!r} plain={item['plain_len']} "
               f"applied={item['applied']} bad={[(b['seq'], b['version'], b['bytes']) for b in item['bad']]}")
@@ -80,6 +85,8 @@ def main() -> None:
         print(f"  FAIL {item['id']} {item['title']!r} {item['why']}")
     if args.json:
         Path(args.json).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    if args.fail_on_bad and (report["bad_update"] or report["load_fail"]):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
