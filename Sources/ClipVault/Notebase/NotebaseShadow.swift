@@ -105,6 +105,59 @@ final class NotebaseShadow {
         #endif
     }
 
+    /// Engine-first write with a self-repair attempt.
+    ///
+    /// 2026-12-09 事故：notebase 里**一条**不兼容的 update 会让引擎整篇加载失败
+    /// （`crdt: Decode error: text diff retains 49 items but state only has 0`），
+    /// 于是这篇笔记的**每一次保存都被取消**，用户只看到"保存异常"。
+    ///
+    /// 自愈：写入失败 → 删掉引擎侧的这篇 doc → 用同一份 markdown 重新 import
+    /// → 读回校验 markdown 一致。成功则本次保存继续（repaired=true 供日志/指标）。
+    func writePrimaryRepairing(id: String, markdown: String, updatedAt: Date) -> (ok: Bool, repaired: Bool) {
+        #if NOTEBASE
+        if writePrimary(id: id, markdown: markdown, updatedAt: updatedAt) {
+            return (true, false)
+        }
+        guard enabled, let path, let vault = openVault(path) else {
+            fputs("[notebase] repair skipped (vault unavailable) id=\(id)\n", stderr)
+            return (false, false)
+        }
+        let ms = Int64(updatedAt.timeIntervalSince1970 * 1000)
+        do {
+            let deleted = try vault.delete(id: id)
+            guard let fresh = try vault.importMarkdown(
+                markdown: markdown,
+                id: id,
+                createdAt: ms,
+                updatedAt: ms
+            ) else {
+                fputs("[notebase] repair failed (import returned nil) id=\(id) deleted=\(deleted)\n", stderr)
+                return (false, false)
+            }
+            _ = try vault.saveAndIndex(note: fresh)
+            // 读回校验：引擎真的能以"干净状态"重新加载这篇（normalize 后比较）
+            guard let reloaded = try vault.load(id: id) else {
+                fputs("[notebase] repair failed (reload nil) id=\(id)\n", stderr)
+                return (false, false)
+            }
+            let got = reloaded.markdown().trimmingCharacters(in: .whitespacesAndNewlines)
+            let want = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard got == want else {
+                fputs("[notebase] repair verify mismatch id=\(id) want=\(want.count) got=\(got.count)\n", stderr)
+                return (false, false)
+            }
+            fputs("[notebase] repaired note \(id) (dropped incompatible state, re-imported \(markdown.count) chars)\n", stderr)
+            return (true, true)
+        } catch {
+            record(error)
+            return (false, false)
+        }
+        #else
+        _ = (id, markdown, updatedAt)
+        return (false, false)
+        #endif
+    }
+
     /// Every note id the engine currently holds (reconcile drift cleanup).
     func listNoteIds() -> [String]? {
         #if NOTEBASE

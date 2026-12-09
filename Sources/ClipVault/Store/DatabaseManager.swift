@@ -3410,11 +3410,16 @@ final class DatabaseManager: ObservableObject {
             // Fail closed: the projection must never accept a body the engine
             // did not take, or the two would drift with no way to tell which is
             // right.
-            guard NotebaseShadow.shared.writePrimary(
+            let engineWrite = NotebaseShadow.shared.writePrimaryRepairing(
                 id: id.uuidString,
                 markdown: body,
                 updatedAt: now
-            ) else {
+            )
+            if engineWrite.repaired {
+                // 自愈成功：引擎侧该篇状态被重建（坏 update 毒化整篇 → 一次性修复）
+                fputs("[notebase] save self-repaired note=\(id.uuidString) chars=\(body.count)\n", stderr)
+            }
+            guard engineWrite.ok else {
                 throw ComposeError.engine
             }
         }
