@@ -30,6 +30,11 @@ enum ComposeNotes {
         let b = body.replacingOccurrences(of: "\r\n", with: "\n")
         if t.isEmpty { return b }
         if leadingHeading(b) == t { return b }
+        // 首行就是标题本身（历史数据/由 plain 恢复的笔记不带 "#"）：
+        // 再前置一行 "# t" 会造出"重复标题"（2026-12-09 事故）。
+        // 约定：body 首行等于 title 时，视为标题已在正文里。
+        let firstLine = b.prefix(while: { $0 != "\n" }).trimmingCharacters(in: .whitespaces)
+        if firstLine == t { return b }
         if b.isEmpty { return "# \(t)" }
         return "# \(t)\n\n\(b)"
     }

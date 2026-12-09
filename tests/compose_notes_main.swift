@@ -37,6 +37,12 @@ enum ComposeNotesNormalizeTests {
         // round-trip, never a second title line.
         eq("roundtrip", ComposeNotes.normalizedBody(title: "T", body: "# T\n\n# Tree\n"), "# T\n\n# Tree\n")
 
+        // 2026-12-09 事故：plain 恢复的笔记首行就是标题（没有 "#"），
+        // 再前置一行 "# T" 会造出重复标题。
+        eq("first-line-is-title", ComposeNotes.normalizedBody(title: "T", body: "T\n\nhello"), "T\n\nhello")
+        eq("only-title-line", ComposeNotes.normalizedBody(title: "T", body: "T"), "T")
+        eq("first-line-prefix-not-title", ComposeNotes.normalizedBody(title: "T", body: "Tree\n\nhello"), "# T\n\nTree\n\nhello")
+
         if fails > 0 { exit(1) }
         print("compose-notes: all passed")
     }

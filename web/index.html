@@ -5866,7 +5866,11 @@ window.ClipViewMasonry = Masonry;
         notesStatus('idle');
         return;
       }
-      const payload = { body, title: title || null };
+      // 标题若只是正文首行（含 "# 标题"）的截断产物，就不要回写 title：
+      // 否则 normalizedBody 会再前置一行标题，造出重复标题（2026-12-09 事故）。
+      const bodyHead = String(body || '').replace(/^#\s+/, '').split('\n')[0].trim();
+      const derivedTitle = !!title && bodyHead.startsWith(title);
+      const payload = { body, title: (!title || derivedTitle) ? null : title };
       if (notesState.id) payload.id = notesState.id;
       if (notesState.baseHash) payload.parentHash = notesState.baseHash;
       notesState.saving = true;
