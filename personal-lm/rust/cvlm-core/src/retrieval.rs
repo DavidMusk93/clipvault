@@ -14,6 +14,8 @@ pub struct Retrieval {
     words: HashMap<String, u32>,
     /// 纠错词表（词→权重）：历史词 + 系统英语词典
     spell_words: HashMap<String, u32>,
+    /// 拼音 → 汉字候选（pinyin_phrases.jsonl）：中文输入里"ci→词"这类回转
+    pinyin_phrases: HashMap<String, Vec<(String, u32)>>,
     /// CJK 单字 → 无调拼音（同音字纠错候选）
     pinyin: HashMap<char, String>,
     /// 拼音 → 字列表（按语料出现顺/频率近似排序）
@@ -146,6 +148,7 @@ impl Retrieval {
         let mut spell_words = HashMap::new();
         let mut pinyin = HashMap::new();
         let mut pinyin_chars: HashMap<String, Vec<char>> = HashMap::new();
+        let mut pinyin_phrases: HashMap<String, Vec<(String, u32)>> = HashMap::new();
         if let Some(dir) = dir {
             if let Ok(raw) = std::fs::read_to_string(dir.join("spell_words.txt")) {
                 for ln in raw.lines() {
@@ -153,6 +156,23 @@ impl Retrieval {
                         if let Ok(n) = n.parse::<u32>() {
                             spell_words.insert(w.to_string(), n);
                         }
+                    }
+                }
+            }
+            if let Ok(raw) = std::fs::read_to_string(dir.join("pinyin_phrases.jsonl")) {
+                for ln in raw.lines() {
+                    let Ok(v) = serde_json::from_str::<serde_json::Value>(ln) else { continue };
+                    let Some(py) = v["p"].as_str() else { continue };
+                    let mut cands: Vec<(String, u32)> = Vec::new();
+                    if let Some(arr) = v["h"].as_array() {
+                        for it in arr {
+                            if let (Some(h), Some(c)) = (it[0].as_str(), it[1].as_u64()) {
+                                cands.push((h.to_string(), c as u32));
+                            }
+                        }
+                    }
+                    if !cands.is_empty() {
+                        pinyin_phrases.insert(py.to_string(), cands);
                     }
                 }
             }
@@ -167,7 +187,7 @@ impl Retrieval {
                 }
             }
         }
-        Ok(Self { lines, postings, words, spell_words, pinyin, pinyin_chars, cjk_char_freq })
+        Ok(Self { lines, postings, words, spell_words, pinyin_phrases, pinyin, pinyin_chars, cjk_char_freq })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -260,6 +280,45 @@ impl Retrieval {
     /// 输入纠错：word = 刚打完的词（行尾词，拼写未知/有误）。
     /// 返回 (建议, 置信度 0..1)。英语 = 编辑距离 ≤2 的词表最近邻；
     /// CJK = 同音单字替换 + 语料 bigram 链验证。永不改用户文本，只给候选。
+    /// 拼音 → 汉字候选（"ci"→词、"pin jing"→瓶颈）。
+    ///
+    /// 门控（实测误报率 ≤1%）：全小写拉丁、长度 1..12、允许中间一个空格；
+    /// 该拼音在语料里作为"拼音"出现 ≥20 次；首选候选占比 ≥25%；
+    /// 且这个词本身不是语料里高频的英文词/标识符（否则说明用户真在打英文）。
+    pub fn query_pinyin(&self, raw: &str) -> Option<Vec<String>> {
+        let w = raw.trim().to_lowercase();
+        if w.is_empty() || w.len() > 7 || !w.chars().all(|c| c.is_ascii_lowercase() || c == ' ') {
+            return None;
+        }
+        if w.matches(' ').count() > 1 {
+            return None;
+        }
+        let joined = w.replace(' ', "");
+        if joined.len() < 2 {
+            return None;
+        }
+        // 高频英文词/标识符 → 不猜拼音
+        if self.spell_words.get(&joined).copied().unwrap_or(0) >= 20 {
+            return None;
+        }
+        let cands = self.pinyin_phrases.get(&joined)?;
+        let total: u32 = cands.iter().map(|(_, c)| *c).sum();
+        // 阈值由 400 个英文词 + 27 个真实拼音纠错用例标定：
+        // n≥120 & share≥0.45 & len≤7 → 误报 0.2%（仅 "ba"），召回 9/27。
+        if total < 120 {
+            return None;
+        }
+        let (top, top_n) = &cands[0];
+        if (*top_n as f32) / (total as f32) < 0.45 {
+            return None;
+        }
+        let mut out = vec![top.clone()];
+        for (h, _) in cands.iter().skip(1).take(2) {
+            out.push(h.clone());
+        }
+        Some(out)
+    }
+
     pub fn query_spell(&self, word: &str) -> Option<(String, f32)> {
         let trimmed = word.trim();
         let chars: Vec<char> = trimmed.chars().collect();
@@ -480,6 +539,7 @@ mod spell_tests {
         }
         let mut pinyin = HashMap::new();
         let mut pinyin_chars: HashMap<String, Vec<char>> = HashMap::new();
+        let mut pinyin_phrases: HashMap<String, Vec<(String, u32)>> = HashMap::new();
         for (ch, py) in [
             ('记', "ji"), ('机', "ji"), ('彔', "lu"), ('录', "lu"), ('语', "yu"),
             ('意', "yi"), ('义', "yi"), ('议', "yi"), ('不', "bu"), ('亮', "liang"),

@@ -41,6 +41,9 @@ STEPS=$([ -n "$FULL" ] && echo 6000 || echo 2000)
   --block 1024 --batch 8 --layers 12 --d-model 768 --heads 12 \
   --tokens "$HERE/corpus/tokens_v2.bin" --val-tokens "$HERE/corpus/tokens_valid.bin" --resize-pos --t3 --bf16
 
+# bundle 只带模型权重；纠错/拼音资产必须重建，否则 /correct 与词级补全变空
+"$PY" "$HERE/data/build_spell.py"
+"$PY" "$HERE/data/build_pinyin_phrases.py"
 echo "── 6/6 eval + 导出 bundle（→ CLIPVAULT_HOME/models/personal-lm，cv-lm 自动热加载）"
 "$PY" "$HERE/eval/perplexity.py"
 "$PY" "$HERE/eval/suites.py" --engine local --n 40 --out "$HERE/eval/suite_after_$(date +%Y%m%d-%H%M).json" || true

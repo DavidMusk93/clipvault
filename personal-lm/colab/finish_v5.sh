@@ -64,6 +64,8 @@ for i in $(seq 1 60); do
   [ "$v" = "$VER" ] && { echo "[finish] 热加载生效"; break; }
 done
 
+$PLM/.venv/bin/python "$PLM/data/build_spell.py"
+$PLM/.venv/bin/python "$PLM/data/build_pinyin_phrases.py"
 echo "── 4/4 四套时间切分评测"
 "$PLM/.venv/bin/python" "$PLM/eval/suites.py" --engine local --n 60 \
   --out "$PLM/eval/suite_v5_${VER}.json" || true

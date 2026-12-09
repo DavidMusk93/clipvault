@@ -308,10 +308,19 @@ fn handle_conn(mut stream: TcpStream, shared: &SharedEngine, retrieval: std::syn
             if path == "/correct" {
                 let word = v["word"].as_str().unwrap_or("").to_string();
                 if let Some(idx) = retrieval.as_ref() {
-                    let out = idx.query_spell(&word)
-                        .map(|(s, conf)| json!({"word": word, "suggestion": s,
-                                                "confidence": conf, "source": "spell"}))
-                        .unwrap_or(json!({"word": word, "suggestion": "", "source": "spell"}));
+                    // 1) 拼写/同音纠错；2) 拼音回转（ci→词、pin jing→瓶颈）
+                    // 拼音回转优先于近邻拼写：中文输入里 "ci/shi/pinjing" 是 IME 回转，
+                    // 近邻拼写会给出 "pinning" 这类完全错的英文词（实测）。
+                    let out = if let Some(cands) = idx.query_pinyin(&word) {
+                        json!({"word": word, "suggestion": cands.first().cloned().unwrap_or_default(),
+                               "suggestions": cands, "confidence": 0.5, "source": "pinyin"})
+                    } else if let Some((s, conf)) = idx.query_spell(&word) {
+                        json!({"word": word, "suggestion": s, "suggestions": [s],
+                               "confidence": conf, "source": "spell"})
+                    } else {
+                        json!({"word": word, "suggestion": "", "suggestions": [],
+                               "source": "spell"})
+                    };
                     respond(&mut stream, "200 OK", &out);
                 } else {
                     respond(&mut stream, "200 OK",
