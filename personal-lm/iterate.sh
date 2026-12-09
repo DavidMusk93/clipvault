@@ -24,6 +24,11 @@ echo "── 1/6 导出语料（clipflow / nmem / notes / sessions / repos）"
 "$PY" "$HERE/data/export_sessions.py" $([ -n "$INCR" ] && echo "" || echo "--force")
 "$PY" "$HERE/data/export_repos.py" $INCR
 
+echo "── 1.5/6 标准实现/权威文档（默认复用缓存；CVLM_CODE=1 才重新抓）"
+if [ "${CVLM_CODE:-0}" = "1" ] || ! ls "$HERE"/corpus/code_*.txt >/dev/null 2>&1; then
+  "$PY" "$HERE/data/export_code.py" --cap-mb "${CVLM_CODE_CAP_MB:-25}"
+fi
+
 echo "── 2/6 时间戳索引 + 时间切分合并"
 "$PY" "$HERE/data/build_ts_index.py"
 "$PY" "$HERE/data/build_corpus.py" --weighted --cutoff "$CUTOFF"

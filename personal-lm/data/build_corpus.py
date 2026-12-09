@@ -75,6 +75,9 @@ def main() -> None:
         if not p.exists():
             p = OUT / "categories" / f"{name}.txt"
         parts[name] = p.read_text(encoding="utf-8") if p.exists() else ""
+    # 标准实现/权威文档（v5.1）：SQLite / Rust ref+book / Zig std / Linux 内核
+    for cp in sorted(OUT.glob("code_*.txt")):
+        parts[cp.stem] = cp.read_text(encoding="utf-8")
     (OUT / "all.txt").write_text("\n\n".join(v for v in parts.values() if v.strip()),
                                  encoding="utf-8")
 
@@ -105,6 +108,7 @@ def main() -> None:
             ("nmem", split_docs(parts["nmem"]), 2),
             ("lark", split_docs(parts["lark"]), 2),
             ("repos", split_docs(parts["repos"]), 2),
+            ("code", sum((split_docs(parts[k]) for k in parts if k.startswith("code_")), []), 1),
             ("arxiv", split_docs(parts["en_arxiv_csdb"]), 1),
             ("papers", split_docs(parts["en_papers_classic"]), 1),
         ]
