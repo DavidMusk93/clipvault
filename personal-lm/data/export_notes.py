@@ -46,14 +46,28 @@ MAX_EDIT_PAIRS = 4_000
 
 # ---------------- Loro 解码 ----------------
 def decode_blob(blob: bytes) -> bytes:
-    """notebase blob -> loro snapshot bytes（去 magic + zstd 解压）。"""
+    """notebase blob -> loro bytes。
+
+    容器格式：`IKS1` + version + payload
+      version 1 → zstd 压缩的 snapshot/update（最常见）
+      version 0 → 未压缩的 loro bytes（小载荷时引擎会这么写；2026-12-09 实测）
+    """
     import zstandard as zstd
 
+    if blob[:4] == b"IKS1" and len(blob) > 5:
+        ver, payload = blob[4], blob[5:]
+        if ver == 0:
+            return payload
+        if ver == 1:
+            i = payload.find(ZSTD_MAGIC)
+            if i < 0:
+                return b""
+            return zstd.ZstdDecompressor().decompress(payload[i:], max_output_size=512 * 1024 * 1024)
+    # 兼容老格式：直接找 zstd 魔数
     i = blob.find(ZSTD_MAGIC)
     if i < 0:
         return b""
-    dctx = zstd.ZstdDecompressor()
-    return dctx.decompress(blob[i:], max_output_size=512 * 1024 * 1024)
+    return zstd.ZstdDecompressor().decompress(blob[i:], max_output_size=512 * 1024 * 1024)
 
 
 def blocks_text(node, out: list[str]) -> None:
