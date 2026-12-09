@@ -311,9 +311,77 @@ fn handle_conn(mut stream: TcpStream, shared: &SharedEngine, retrieval: std::syn
                     // 1) 拼写/同音纠错；2) 拼音回转（ci→词、pin jing→瓶颈）
                     // 拼音回转优先于近邻拼写：中文输入里 "ci/shi/pinjing" 是 IME 回转，
                     // 近邻拼写会给出 "pinning" 这类完全错的英文词（实测）。
-                    let out = if let Some(cands) = idx.query_pinyin(&word) {
+                    let before = v["before"].as_str().unwrap_or("");
+                    let after = v["after"].as_str().unwrap_or("");
+                    let out = if let Some(mut cands) = idx.query_pinyin(&word) {
+                        // 上下文重排（2026-12-09 实测）：44 条拼音回正，按词频取首选 15/44，
+                        // 换成"整行 NLL 最低"后 22/44。候选 ≤6 条，代价 ~50ms。
+                        let mut reranked = false;
+                        if !before.is_empty() || !after.is_empty() {
+                            let texts: Vec<String> =
+                                cands.iter().map(|c| format!("{before}{c}{after}")).collect();
+                            let scores = score_texts(&texts);
+                            if scores.iter().any(|s| s.is_some()) {
+                                let mut order: Vec<(usize, f32)> = scores
+                                    .iter()
+                                    .enumerate()
+                                    .filter_map(|(i, s)| s.map(|x| (i, x)))
+                                    .collect();
+                                order.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+                                let mut ordered: Vec<String> =
+                                    order.iter().map(|(i, _)| cands[*i].clone()).collect();
+                                for c in cands.drain(..) {
+                                    if !ordered.contains(&c) {
+                                        ordered.push(c);
+                                    }
+                                }
+                                cands = ordered;
+                                reranked = true;
+                            }
+                        }
                         json!({"word": word, "suggestion": cands.first().cloned().unwrap_or_default(),
-                               "suggestions": cands, "confidence": 0.5, "source": "pinyin"})
+                               "suggestions": cands, "confidence": if reranked {0.7} else {0.5},
+                               "source": if reranked {"pinyin+nll"} else {"pinyin"}})
+                    } else if let Some(cands) = idx.query_pinyin_relaxed(&word) {
+                        // 宽松拼音候选 + 语言模型裁决：只有"换上去整行更顺"才提案。
+                        let mut pick: Option<String> = None;
+                        let mut ordered = cands.clone();
+                        if !before.is_empty() || !after.is_empty() {
+                            let mut texts: Vec<String> = vec![format!("{before}{word}{after}")];
+                            texts.extend(ordered.iter().map(|c| format!("{before}{c}{after}")));
+                            let sc = score_texts(&texts);
+                            let base = sc.first().copied().flatten();
+                            if let Some(base) = base {
+                                let mut scored: Vec<(usize, f32)> = sc
+                                    .iter()
+                                    .enumerate()
+                                    .skip(1)
+                                    .filter_map(|(i, s)| s.map(|x| (i - 1, base - x)))
+                                    .collect();
+                                scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+                                let margin: f32 = std::env::var("CVLM_PINYIN_MARGIN")
+                                    .ok().and_then(|x| x.parse().ok()).unwrap_or(0.35);
+                                if let Some((best_i, gain)) = scored.first().copied() {
+                                    if gain > margin {
+                                        pick = Some(ordered[best_i].clone());
+                                        let mut reordered = vec![ordered[best_i].clone()];
+                                        for (i, _) in &scored {
+                                            if *i != best_i && reordered.len() < 3 {
+                                                reordered.push(ordered[*i].clone());
+                                            }
+                                        }
+                                        ordered = reordered;
+                                    }
+                                }
+                            }
+                        }
+                        match pick {
+                            Some(p) => json!({"word": word, "suggestion": p,
+                                              "suggestions": ordered, "confidence": 0.75,
+                                              "source": "pinyin+nll"}),
+                            None => json!({"word": word, "suggestion": "", "suggestions": [],
+                                           "source": "pinyin_relaxed"}),
+                        }
                     } else if let Some((s, conf)) = idx.query_spell(&word) {
                         json!({"word": word, "suggestion": s, "suggestions": [s],
                                "confidence": conf, "source": "spell"})
@@ -557,6 +625,27 @@ fn ghost_via_mlx(prefix: &str, max_tokens: usize) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(&text).ok()?;
     let out = v["completion"].as_str()?.trim().to_string();
     if out.is_empty() { None } else { Some(out) }   // mlx 侧 conf 门控空 → None
+}
+
+/// 用 MLX 引擎的 /score 给候选句子打平均 NLL（纠错重排用）。
+/// 返回与 texts 等长的 Option 数组（失败项为 None）。50ms 级开销。
+fn score_texts(texts: &[String]) -> Vec<Option<f32>> {
+    let mut out = vec![None; texts.len()];
+    let Some(base) = std::env::var("CVLM_LM_URL").ok().filter(|s| !s.is_empty()) else {
+        return out;
+    };
+    let Ok((host, port, _path)) = parse_base(&base) else { return out };
+    let payload = serde_json::json!({"texts": texts});
+    let Ok(text) = http_post_json(&host, port, "/score", &payload.to_string()) else {
+        return out;
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&text) else { return out };
+    if let Some(arr) = v["scores"].as_array() {
+        for (i, item) in arr.iter().enumerate().take(out.len()) {
+            out[i] = item["nll"].as_f64().map(|x| x as f32);
+        }
+    }
+    out
 }
 
 /// 代理到 OpenAI 兼容后端（mlx_lm.server :8790）。

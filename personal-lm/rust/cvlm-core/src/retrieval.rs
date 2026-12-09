@@ -319,6 +319,31 @@ impl Retrieval {
         Some(out)
     }
 
+    /// 宽松拼音候选：不做词频/占比门禁，只保证 key 存在、长度合理。
+    /// 是否采纳由调用方用语言模型 NLL 决定（比固定阈值更准，2026-12-09 实测）。
+    pub fn query_pinyin_relaxed(&self, raw: &str) -> Option<Vec<String>> {
+        let w = raw.trim().to_lowercase();
+        if w.is_empty() || w.len() > 7 || !w.chars().all(|c| c.is_ascii_lowercase() || c == ' ') {
+            return None;
+        }
+        if w.matches(' ').count() > 1 {
+            return None;
+        }
+        let joined = w.replace(' ', "");
+        if joined.len() < 2 {
+            return None;
+        }
+        if self.spell_words.get(&joined).copied().unwrap_or(0) >= 20 {
+            return None;   // 高频英文词/标识符
+        }
+        let cands = self.pinyin_phrases.get(&joined)?;
+        let total: u32 = cands.iter().map(|(_, c)| *c).sum();
+        if total < 3 {
+            return None;
+        }
+        Some(cands.iter().take(6).map(|(h, _)| h.clone()).collect())
+    }
+
     pub fn query_spell(&self, word: &str) -> Option<(String, f32)> {
         let trimmed = word.trim();
         let chars: Vec<char> = trimmed.chars().collect();
