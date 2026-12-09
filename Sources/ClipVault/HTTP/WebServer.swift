@@ -2033,6 +2033,20 @@ class WebServer {
                 agentName: headers["x-clipvault-agent"],
                 connection: connection
             )
+        } else if method == "GET" && pathOnly.hasPrefix("/api/notes/") && pathOnly.hasSuffix("/history") {
+            let idStr = String(pathOnly.dropFirst("/api/notes/".count).dropLast("/history".count))
+            let snapshots = NotebaseShadow.shared.noteHistory(id: idStr)
+            sendAgentJSON(
+                [
+                    "ok": true,
+                    "id": idStr,
+                    "snapshots": snapshots,
+                    "restore": "POST /api/v1/notes/{id} {body, title, merge:false, parentHash, force:true}"
+                        + " —— body 由 scripts/restore_note.py --seq N 从快照解码后写入",
+                ],
+                status: 200,
+                connection: connection
+            )
         } else if method == "GET" && pathOnly.hasPrefix("/api/notes/") && pathOnly.hasSuffix("/links") {
             handleAgentNoteLinks(
                 path: path,

@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 
 #if NOTEBASE
 import NotebaseFFI
@@ -156,6 +157,38 @@ final class NotebaseShadow {
         _ = (id, markdown, updatedAt)
         return (false, false)
         #endif
+    }
+
+    /// 这篇笔记在引擎库里的历史快照（seq 从大到小）。
+    ///
+    /// 只读打开 notebase.db（`mode=ro`），不碰写入路径。还原本身需要解 loro blob，
+    /// 由 `scripts/restore_note.py` 负责（它解码后用 agent API 整篇写回）。
+    func noteHistory(id: String) -> [[String: Any]] {
+        guard enabled, let path else { return [] }
+        var db: OpaquePointer?
+        let uri = "file:\(path)?mode=ro"
+        guard sqlite3_open_v2(uri, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK else {
+            if db != nil { sqlite3_close(db) }
+            return []
+        }
+        defer { sqlite3_close(db) }
+        var stmt: OpaquePointer?
+        let sql = """
+        SELECT seq, ts, length(bytes) FROM note_snapshots
+        WHERE note_id = ? ORDER BY seq DESC LIMIT 50;
+        """
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, (id as NSString).utf8String, -1, nil)
+        var out: [[String: Any]] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            out.append([
+                "seq": Int(sqlite3_column_int64(stmt, 0)),
+                "ts": sqlite3_column_int64(stmt, 1),
+                "bytes": Int(sqlite3_column_int64(stmt, 2)),
+            ])
+        }
+        return out
     }
 
     /// Every note id the engine currently holds (reconcile drift cleanup).
