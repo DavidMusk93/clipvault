@@ -1,0 +1,140 @@
+{
+ "positives": 40,
+ "negatives": 30,
+ "by_margin": {
+  "0.3": {
+   "recall": 0.025,
+   "fp_rate": 0.0,
+   "hit": 1,
+   "fp": 0
+  },
+  "0.8": {
+   "recall": 0.025,
+   "fp_rate": 0.0,
+   "hit": 1,
+   "fp": 0
+  },
+  "1.5": {
+   "recall": 0.025,
+   "fp_rate": 0.0,
+   "hit": 1,
+   "fp": 0
+  },
+  "2.5": {
+   "recall": 0.0,
+   "fp_rate": 0.0,
+   "hit": 0,
+   "fp": 0
+  }
+ },
+ "examples": [
+  {
+   "line": "oterm 出现了渲染chong",
+   "gold": [
+    "chong",
+    "。\n输入"
+   ],
+   "got": [
+    "chong",
+    "错位。"
+   ],
+   "gain": 1.122
+  },
+  {
+   "line": "有不少机器都是jiu",
+   "gold": [
+    "jiu",
+    "旧版本"
+   ],
+   "got": [
+    "jiu",
+    "锈。"
+   ],
+   "gain": 0.422
+  },
+  {
+   "line": "你觉得哪xie模块需要优化？",
+   "gold": [
+    "xie",
+    "些"
+   ],
+   "got": [
+    "xie",
+    "类"
+   ],
+   "gain": 4.89
+  },
+  {
+   "line": "rebase 应该有很大挑战，要xi zhi",
+   "gold": [
+    "zh",
+    "x"
+   ],
+   "got": [
+    "xi zhi",
+    "优先。"
+   ],
+   "gain": 0.911
+  },
+  {
+   "line": "oterm 出现了渲染chong",
+   "gold": [
+    "chong",
+    "。\n输入"
+   ],
+   "got": [
+    "chong",
+    "错位。"
+   ],
+   "gain": 1.122
+  },
+  {
+   "line": "你觉得哪xie模块需要优化？",
+   "gold": [
+    "xie",
+    "些"
+   ],
+   "got": [
+    "xie",
+    "类"
+   ],
+   "gain": 4.89
+  },
+  {
+   "line": "rebase 应该有很大挑战，要xi zhi",
+   "gold": [
+    "zh",
+    "x"
+   ],
+   "got": [
+    "xi zhi",
+    "优先。"
+   ],
+   "gain": 0.911
+  },
+  {
+   "line": "你觉得哪xie模块需要优化？",
+   "gold": [
+    "xie",
+    "些"
+   ],
+   "got": [
+    "xie",
+    "类"
+   ],
+   "gain": 4.89
+  },
+  {
+   "line": "你觉得哪xie模块需要优化？",
+   "gold": [
+    "xie",
+    "些"
+   ],
+   "got": [
+    "xie",
+    "类"
+   ],
+   "gain": 4.89
+  }
+ ]
+}
