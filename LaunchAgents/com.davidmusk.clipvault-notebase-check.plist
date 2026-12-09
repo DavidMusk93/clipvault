@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 每小时只读体检 notebase（逐篇 vault.load，坏 update 会在这里暴露）。
+     2026-12-09 事故：一条不兼容 update 毒化整篇 → 该篇所有保存被取消。
+     命令内联而不是指向 repo 脚本：launchd 没有 Full Disk Access，读 ~/Documents 会
+     "Operation not permitted"。端点 /api/notes/_audit 由 ClipVaultServer 自己执行。 -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.davidmusk.clipvault-notebase-check</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>-c</string>
+    <string>TOKEN=$(cat "$HOME/Library/Application Support/Keepsake/config/agent-token"); OUT=$(curl -s -m 180 -H "authorization: Bearer $TOKEN" http://127.0.0.1:8080/api/notes/_audit); echo "$OUT"; /usr/bin/python3 -c 'import json,sys; d=json.loads(sys.argv[1]); sys.exit(0 if d.get("ok") else 1)' "$OUT"</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key><string>/Users/bytedance</string>
+    <key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StartInterval</key>
+  <integer>3600</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/Users/bytedance/Library/Application Support/Keepsake/logs/notebase-check.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/bytedance/Library/Application Support/Keepsake/logs/notebase-check.err.log</string>
+</dict>
+</plist>

@@ -2017,7 +2017,9 @@ class WebServer {
             return
         }
         let pathOnly = path.split(separator: "?", maxSplits: 1).map(String.init).first ?? path
-        if method == "GET" && pathOnly == "/api/notes/_meta" {
+        if method == "GET" && pathOnly == "/api/notes/_audit" {
+            sendAgentJSON(NotebaseShadow.shared.audit(), status: 200, connection: connection)
+        } else if method == "GET" && pathOnly == "/api/notes/_meta" {
             sendJSON(agentNotesMeta(), connection: connection)
         } else if method == "POST" && pathOnly == "/api/notes" {
             handleAgentNoteSave(data: data, headers: headers, connection: connection)

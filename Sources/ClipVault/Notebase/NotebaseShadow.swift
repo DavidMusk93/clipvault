@@ -191,6 +191,43 @@ final class NotebaseShadow {
         return out
     }
 
+    /// 只读体检：逐篇 `vault.load(id:)`，把加载失败的 id 报出来。
+    ///
+    /// 一条不兼容的 update 会让引擎整篇加载失败（2026-12-09 事故）。写入路径现在
+    /// 会自愈，但还需要**主动发现**：`GET /api/notes/_audit` 由 launchd 每小时打一次。
+    func audit() -> [String: Any] {
+        #if NOTEBASE
+        guard enabled, let path, let vault = openVault(path), let ids = listNoteIds() else {
+            return ["ok": false, "reason": "engine unavailable"]
+        }
+        let t0 = Date()
+        var failed: [String] = []
+        var loaded = 0
+        for id in ids {
+            do {
+                if let note = try vault.load(id: id) {
+                    loaded += 1
+                    _ = note.markdown()   // 强制物化文本：坏 update 会在这里抛
+                } else {
+                    failed.append(id)
+                }
+            } catch {
+                failed.append(id)
+            }
+        }
+        return [
+            "ok": failed.isEmpty,
+            "engine": path,
+            "notes": ids.count,
+            "loaded": loaded,
+            "failed": failed,
+            "ms": Int(Date().timeIntervalSince(t0) * 1000),
+        ]
+        #else
+        return ["ok": false, "reason": "notebase not compiled"]
+        #endif
+    }
+
     /// Every note id the engine currently holds (reconcile drift cleanup).
     func listNoteIds() -> [String]? {
         #if NOTEBASE
