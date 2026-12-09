@@ -366,3 +366,39 @@ TTFT ≤ 800ms（2k 上下文）、decode ≥ 20 tok/s、常驻 RSS ≤ 32GB，�
 - 代码/文档提升的是**领域词表、API 惯用法、错误处理范式**，不是"我的文风"；个人面占比进一步被稀释（repos+code ≈ 97M，个人写作面 ≈ 2.6M 加权前）。
 - GPL-2.0 / 公共领域 / MIT-Apache 的**训练使用**在本地私有模型上无分发问题；产物仍按 `PRIVACY.md` 只落本机与私有 ostore。
 - 尚未训练验证；下一轮必须先跑四套时间切分评测，确认 code 权重没有把 style/completion 拉低。
+
+## 10. 语料 v5.2：改为官方发布版 + 完整子树（修正 v5.1 的"半吊子"）
+
+v5.1 被用户当场指出问题：拿 GitHub master 快照、按字节上限截断 → 选材随机
+（截在目录中间）、版本不可复现。v5.2 重做，原则三条：
+
+| 原则 | 做法 |
+| --- | --- |
+| 只用官方发布物 | kernel.org `linux-6.12.tar.xz`（sha256 校验通过）、`sqlite-src-3550000.zip`、`ftp.gnu.org` gcc-14.2.0 / glibc-2.40、`ziglang.org` zig-0.17.1；Rust Reference/Book 用 `git ls-remote` 固定 commit 再按 SHA 下载 |
+| 完整子树，不做字节截断 | Linux 取 `fs/ mm/ block/ lib/ include/linux/ Documentation/{core-api,filesystems,mm,block}` 整目录；SQLite 取 `src/ ext/{fts5,rtree,misc}/ tool/ doc/`；GCC 取 `gcc/doc/*.texi + libstdc++ manual`；glibc 取 `manual/ string/ malloc/` |
+| 可复现 | `code_manifest.json` 记 version/url/sha256/files/chars；抽样改为 **doc sha1 取模**（不是按字节截断） |
+
+实测（完整子树，未截断）：
+
+| 源 | 版本 | 文件 | 字符 |
+| --- | --- | --- | --- |
+| Linux | 6.12 | 5,974 | 82.0M |
+| SQLite | 3550000 | 344 | 12.1M |
+| Zig | 0.17.1 | 846 | 17.4M |
+| GCC | 14.2.0 | 292 | 7.5M |
+| glibc | 2.40 | 360 | 4.5M |
+| Rust ref+book | commit-pinned | 231 | 2.3M |
+| **合计** | | **8,047** | **125.9M** |
+
+曝光控制与两阶段训练：
+
+```text
+ 曝光量 = 权重/抽样，不是"把文件切一半"
+   --code-frac 0.5   → 代码按 doc sha1 取一半（63.6M），仍全是完整文件
+   all_weighted      228.3M 字符 → 105.6M token（v5 是 165.1M/77.3M）
+   personal_weighted  15.3M 字符 →   4.8M token（只含手写/会话/批注）
+
+ 阶段一（广）：105.6M token 流，12000 步 ≈ 197M token ≈ 1.9 epoch
+ 阶段二（窄）：personal 4.8M token 流，600 步 ≈ 9.8M token ≈ 2.0 pass（lr 1e-5）
+                —— 在低 lr 上把个人分布"回火"，避免靠 30× 权重硬灌导致背稿
+```

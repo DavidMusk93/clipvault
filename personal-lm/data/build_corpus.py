@@ -46,6 +46,23 @@ def dedupe(docs: list[str]) -> list[str]:
     return out
 
 
+def sample_docs(docs: list[str], frac: float) -> list[str]:
+    """确定性抽样（doc sha1 取模）：用于控制代码/文档的曝光量。
+
+    注意与"按字节截断"的区别：这里每个进入的文档都是**完整文件**，
+    抽样只决定"哪些文件参与"，且结果可复现（sha1 决定，不看顺序）。
+    """
+    if frac >= 1.0:
+        return docs
+    keep = []
+    threshold = int(frac * 1000)
+    for d in docs:
+        h = int(sha1(d)[:8], 16) % 1000
+        if h < threshold:
+            keep.append(d)
+    return keep
+
+
 def load_ts() -> dict[str, float]:
     """corpus/ts_*.jsonl → {doc sha1: unix 秒}。"""
     m: dict[str, float] = {}
@@ -65,6 +82,10 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--weighted", action="store_true")
     ap.add_argument("--cutoff", default=DEFAULT_CUTOFF, help="YYYY-MM-DD（UTC，含当天之后为 valid）")
+    ap.add_argument("--code-frac", type=float, default=1.0,
+                    help="标准实现/文档的确定性抽样比例（1.0=全量；0.5=按 doc hash 取一半）")
+    ap.add_argument("--stage", choices=["all", "personal"], default="all",
+                    help="all=完整加权流；personal=只保留个人写作面（第二阶段 anneal 用）")
     args = ap.parse_args()
     cutoff = datetime.fromisoformat(args.cutoff).replace(tzinfo=timezone.utc).timestamp()
 
@@ -108,7 +129,8 @@ def main() -> None:
             ("nmem", split_docs(parts["nmem"]), 2),
             ("lark", split_docs(parts["lark"]), 2),
             ("repos", split_docs(parts["repos"]), 2),
-            ("code", sum((split_docs(parts[k]) for k in parts if k.startswith("code_")), []), 1),
+            ("code", sample_docs(sum((split_docs(parts[k]) for k in parts if k.startswith("code_")), []),
+                                 args.code_frac), 1),
             ("arxiv", split_docs(parts["en_arxiv_csdb"]), 1),
             ("papers", split_docs(parts["en_papers_classic"]), 1),
         ]
@@ -135,7 +157,19 @@ def main() -> None:
             chunks.extend(tr * w)
             train_chars += sum(map(len, tr)) * w
 
-        (OUT / "all_weighted.txt").write_text("<|doc|>".join(chunks), encoding="utf-8")
+        if args.stage == "personal":
+            keep_names = {"compose", "note", "anno", "notes", "note_versions",
+                          "sessions_prompts", "sessions"}
+            chunks = []
+            for name, group, w in weighted_groups:
+                if name not in keep_names:
+                    continue
+                uniq = dedupe(group)
+                chunks.extend(uniq * w)
+            out_name = "personal_weighted.txt"
+        else:
+            out_name = "all_weighted.txt"
+        (OUT / out_name).write_text("<|doc|>".join(chunks), encoding="utf-8")
         (OUT / "valid.txt").write_text("\n\n<|doc|>\n\n".join(valid_docs), encoding="utf-8")
         (OUT / "splits.json").write_text(json.dumps({
             "built": now_iso(), "cutoff": args.cutoff,
@@ -145,7 +179,8 @@ def main() -> None:
             "train_weighted_chars": train_chars,
         }, ensure_ascii=False, indent=1), encoding="utf-8")
 
-    merged = OUT / ("all_weighted.txt" if args.weighted else "all.txt")
+    merged = OUT / ("personal_weighted.txt" if (args.weighted and args.stage == "personal")
+                    else "all_weighted.txt" if args.weighted else "all.txt")
     text = merged.read_text(encoding="utf-8")
     manifest = {
         "built": now_iso(),
