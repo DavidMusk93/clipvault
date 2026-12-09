@@ -26,6 +26,9 @@ swiftc -parse-as-library -O tests/x_article_main.swift "$SRC/Archive/XArticleHTM
 echo "[check-frontend] swiftc weixin article slice"
 swiftc -parse-as-library -O tests/weixin_article_main.swift "$SRC/Archive/WeixinArticleHTML.swift" -o /tmp/clipvault-weixin-article-test
 /tmp/clipvault-weixin-article-test
+echo "[check-frontend] swiftc compose plain guard"
+swiftc -parse-as-library -O tests/compose_plain_guard_main.swift "$SRC/Store/ComposeNotes.swift" -o /tmp/clipvault-compose-plain-guard
+/tmp/clipvault-compose-plain-guard
 echo "[check-frontend] swiftc compose merge"
 swiftc -parse-as-library -O tests/compose_merge_main.swift "$SRC/Store/ComposeMerge.swift" -o /tmp/clipvault-compose-merge-test
 /tmp/clipvault-compose-merge-test

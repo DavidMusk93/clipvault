@@ -3329,6 +3329,8 @@ final class DatabaseManager: ObservableObject {
         case engine
         /// Agent merge=false path: CAS base is stale; carries the live hash for rebase.
         case casConflict(currentHash: String)
+        /// merge=false 且新正文看起来是 plain 投影：会抹掉结构，拒绝并提示传 markdown。
+        case plainOverMarkdown
         var errorDescription: String? {
             switch self {
             case .empty: return "先写点什么"
@@ -3336,12 +3338,18 @@ final class DatabaseManager: ObservableObject {
             case .missing: return "笔记不存在"
             case .engine: return "笔记引擎写入失败，本次保存已取消（旧内容仍在）"
             case .casConflict: return "内容已被并行修改（CAS 冲突）"
+            case .plainOverMarkdown:
+                return "疑似传入纯文本：现有笔记有 markdown 结构，本次正文没有任何标记。"
+                    + "请传 markdown（标题/列表/代码围栏）。确需降级为纯文本请带 force:true。"
             }
         }
         /// Machine-readable code for the agent API: "cas_conflict:<currentHash>".
         var agentCode: String? {
-            if case .casConflict(let hash) = self { return "cas_conflict:\(hash)" }
-            return nil
+            switch self {
+            case .casConflict(let hash): return "cas_conflict:\(hash)"
+            case .plainOverMarkdown: return "markdown_expected"
+            default: return nil
+            }
         }
     }
 
@@ -3353,7 +3361,8 @@ final class DatabaseManager: ObservableObject {
         refId: String?,
         parentHash: String? = nil,
         source: String,
-        merge: Bool = true
+        merge: Bool = true,
+        force: Bool = false
     ) throws -> ComposeNotes.SaveResult {
         guard let db = db else { throw ComposeError.missing }
         let incoming = ComposeNotes.normalizedBody(title: title, body: rawBody)
@@ -3374,6 +3383,12 @@ final class DatabaseManager: ObservableObject {
             id = UUID()
             current = nil
             isUpdate = false
+        }
+        // 写入门禁（2026-12-09 事故）：merge=false 的 agent 写入若把 plain 投影当 markdown，
+        // 会静默抹掉全部结构。结构显著（≥5 行标记）且新正文零标记 → 拒绝。
+        if isUpdate, !merge, !force, let current, let curBody = current.textContent,
+           ComposeNotes.looksLikePlainOverMarkdown(current: curBody, incoming: rawBody) {
+            throw ComposeError.plainOverMarkdown
         }
         // Agent merge=false：CAS 必须严格命中（parentHash == 当前 hash），否则拒绝并带回 live hash。
         // 用户路径（merge=true）不进这个分支，语义逐字节不变。
@@ -3507,6 +3522,8 @@ final class DatabaseManager: ObservableObject {
         let result: ComposeNotes.SaveResult?
         let casConflictHash: String?
         let message: String?
+        /// 机器可读错误码（markdown_expected 等），供 agent 判断是否可重试。
+        var code: String? = nil
     }
 
     /// Agent 写入：仍走 saveComposeNoteLocked 唯一管线，只是把 ComposeError
@@ -3519,6 +3536,7 @@ final class DatabaseManager: ObservableObject {
         parentHash: String?,
         merge: Bool,
         source: String,
+        force: Bool = false,
         completion: @escaping (AgentSaveOutcome) -> Void
     ) {
         dbQueue.async { [weak self] in
@@ -3531,7 +3549,7 @@ final class DatabaseManager: ObservableObject {
             do {
                 let r = try self.saveComposeNoteLocked(
                     id: id, title: title, body: body, refId: refId,
-                    parentHash: parentHash, source: source, merge: merge
+                    parentHash: parentHash, source: source, merge: merge, force: force
                 )
                 DispatchQueue.main.async {
                     completion(AgentSaveOutcome(result: r, casConflictHash: nil, message: nil))
@@ -3544,7 +3562,9 @@ final class DatabaseManager: ObservableObject {
                     }
                 default:
                     DispatchQueue.main.async {
-                        completion(AgentSaveOutcome(result: nil, casConflictHash: nil, message: e.errorDescription ?? "error"))
+                        completion(AgentSaveOutcome(result: nil, casConflictHash: nil,
+                                                    message: e.errorDescription ?? "error",
+                                                    code: e.agentCode))
                     }
                 }
             } catch {

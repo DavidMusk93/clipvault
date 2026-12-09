@@ -43,6 +43,39 @@ enum ComposeNotes {
         return String(firstLine.dropFirst(2)).trimmingCharacters(in: .whitespaces)
     }
 
+    /// 行首 markdown 标记计数（标题/列表/代码围栏/分隔线/引用）。
+    /// 只数"行首"，避免把正文里的 `-` 或 `#` 当结构。
+    static func markdownMarkerLines(_ text: String) -> Int {
+        var n = 0
+        for raw in text.split(separator: "\n", omittingEmptySubsequences: true) {
+            let line = raw.drop(while: { $0 == " " || $0 == "\t" })
+            if line.hasPrefix("# ") || line.hasPrefix("## ") || line.hasPrefix("### ") {
+                n += 1
+            } else if line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("+ ") {
+                n += 1
+            } else if line.hasPrefix("```") || line.hasPrefix("~~~") {
+                n += 1
+            } else if line == "---" || line == "***" || line.hasPrefix("> ") {
+                n += 1
+            } else if let dot = line.firstIndex(of: "."), line[..<dot].allSatisfy({ $0.isNumber }),
+                      line.index(after: dot) < line.endIndex, line[line.index(after: dot)] == " " {
+                n += 1   // "1. xxx"
+            }
+        }
+        return n
+    }
+
+    /// 写入门禁：把 **plain 投影** 当 markdown 传会静默抹掉全部结构
+    /// （2026-12-09 事故：192 个 block 被压成纯文本，标题还被截断成 36 字）。
+    ///
+    /// `incoming` 是**归一化前**的原始 body：归一化会给它前置一行 `# {title}`，
+    /// 所以"只剩 1 行标记"仍然等于"除了标题没有任何结构"。
+    /// 判定：现有笔记 ≥5 行标记，而新正文 ≤1 行标记且 ≥500 字。
+    static func looksLikePlainOverMarkdown(current: String, incoming: String) -> Bool {
+        guard incoming.count >= 500 else { return false }
+        return markdownMarkerLines(current) >= 5 && markdownMarkerLines(incoming) <= 1
+    }
+
     static func contentHash(id: UUID, body: String) -> String {
         let seed = "compose\n\(id.uuidString.lowercased())\n\(body)"
         return SHA256.hash(data: Data(seed.utf8)).map { String(format: "%02x", $0) }.joined()

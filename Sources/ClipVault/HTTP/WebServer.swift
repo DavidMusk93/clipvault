@@ -2364,7 +2364,8 @@ class WebServer {
                 refId: obj["refId"] as? String,
                 parentHash: parentHash,
                 merge: merge,
-                source: source
+                source: source,
+                force: (obj["force"] as? Bool) ?? false
             ) { [weak self] outcome in
                 guard let self else { return }
                 if let result = outcome.result {
@@ -2391,12 +2392,21 @@ class WebServer {
                         status: 409,
                         connection: connection
                     )
-                } else {
+                } else if outcome.code == "markdown_expected" {
                     self.sendAgentJSON(
-                        ["ok": false, "message": outcome.message ?? "保存失败"],
-                        status: 400,
+                        [
+                            "ok": false,
+                            "status": "markdown_expected",
+                            "code": "markdown_expected",
+                            "message": outcome.message ?? "请传 markdown",
+                        ],
+                        status: 409,
                         connection: connection
                     )
+                } else {
+                    var payload: [String: Any] = ["ok": false, "message": outcome.message ?? "保存失败"]
+                    if let code = outcome.code { payload["code"] = code }
+                    self.sendAgentJSON(payload, status: 400, connection: connection)
                 }
             }
         }
